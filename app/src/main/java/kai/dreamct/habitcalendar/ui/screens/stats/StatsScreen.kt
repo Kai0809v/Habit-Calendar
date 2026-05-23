@@ -1,221 +1,299 @@
 package kai.dreamct.habitcalendar.ui.screens.stats
 
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlin.math.absoluteValue
-import kotlinx.coroutines.delay
+import kai.dreamct.habitcalendar.models.MOCK_HABITS
+import kai.dreamct.habitcalendar.ui.theme.naturalShadow
+import java.time.LocalDate
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StatsScreen(
     viewModel: StatsViewModel = viewModel()
 ) {
     val stats by viewModel.statCards.collectAsState()
 
-    if (stats.isNotEmpty()) {
-        // --- 修改点 2：设置卡片间距 pageSpacing ---
-        val pagerState = rememberPagerState(pageCount = { stats.size })
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp)
+    ) {
+        Text(
+            text = "数据统计",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(vertical = 24.dp)
+        )
 
-        // 自动轮播逻辑
-        LaunchedEffect(pagerState) {
-            while (true) {
-                delay(3000)
-                // 只有当不是正在用户拖拽时才自动翻页
-                if (!pagerState.isScrollInProgress) {
-                    val nextPage = (pagerState.currentPage + 1) % stats.size
-                    pagerState.animateScrollToPage(nextPage)
-                }
+        if (stats.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("暂无数据，快去打卡吧！", color = Color.Gray)
             }
-        }
-
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = "习惯追踪概览",
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(bottom = 24.dp)
-            )
-
-            // --- 修改点 3：Pager 布局优化 ---
-            HorizontalPager(
-                state = pagerState,
-                // 设置内容边距，让左右两边的卡片露出来一点
-                contentPadding = PaddingValues(horizontal = 50.dp),
-                pageSpacing = 16.dp, // 显式设置页间距，防止粘连
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp) // 使用固定高度，防止宽高比计算导致的抖动
-            ) { page ->
-                val stat = stats[page]
-
-                // --- 修改点 4：更平滑的动画计算 ---
-                // 计算当前页面距离中心的偏移量 (0.0 表示完全居中，1.0 表示在旁边)
-                val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-
-                // 缩放范围：0.85 -> 1.0 (等比缩放，保护圆角形状)
-                val scale = lerp(
-                    start = 0.85f,
-                    stop = 1f,
-                    fraction = 1f - pageOffset.absoluteValue.coerceIn(0f, 1f)
-                )
-                // 透明度范围：0.6 -> 1.0
-                val alpha = lerp(
-                    start = 0.6f,
-                    stop = 1f,
-                    fraction = 1f - pageOffset.absoluteValue.coerceIn(0f, 1f)
-                )
-
-                CombinedStatCard(
-                    stat = stat,
-                    modifier = Modifier
-                        .fillMaxSize() // 填满 Pager 给定的固定高度区域
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale // 保持 XY 缩放一致，防止变形
-                            this.alpha = alpha
-                            // 增加一点 Z 轴阴影变化，中间的浮起来
-                            shadowElevation = if(page == pagerState.currentPage) 6.dp.toPx() else 0f
-                        }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // 指示器
-            Row(
-                Modifier.height(20.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(bottom = 120.dp) // 增加高度避让
             ) {
-                repeat(stats.size) { iteration ->
-                    val isSelected = pagerState.currentPage == iteration
-                    val color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                    val width = if (isSelected) 16.dp else 8.dp // 选中变长
-
-                    Box(
-                        modifier = Modifier
-                            .padding(4.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                            .size(width = width, height = 8.dp)
-                    )
+                items(stats) { stat ->
+                    HabitCard(stat = stat)
                 }
             }
-        }
-    } else {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("暂无数据，快去打卡吧！", color = Color.Gray)
         }
     }
 }
 
 @Composable
-fun CombinedStatCard(
-    stat: HabitStatData,
-    modifier: Modifier = Modifier
-) {
+fun HabitCard(stat: HabitStatData, initialExpanded: Boolean = false) {
+    var isExpanded by remember { mutableStateOf(initialExpanded) }
+    val rotationState by animateFloatAsState(targetValue = if (isExpanded) 180f else 0f)
+    val cardShape = RoundedCornerShape(24.dp)
+
     Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
-        // 移除卡片默认颜色，我们在内部自己画背景
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .naturalShadow(elevation = 6.dp, shape = cardShape, alpha = 0.08f),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, stat.habit.color.copy(alpha = 0.2f))
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // --- 上半部分：头部颜色块 (展示图标和名字) ---
-            Box(
-                modifier = Modifier
-                    .weight(0.4f) // 占 40% 高度
-                    .fillMaxWidth()
-                    .background(stat.habit.color.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = stat.habit.icon,
-                        contentDescription = null,
-                        tint = stat.habit.color,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stat.habit.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    // 在左侧绘制 8dp 宽的色块
+                    drawRect(
+                        color = stat.habit.color,
+                        topLeft = Offset.Zero,
+                        size = Size(8.dp.toPx(), size.height)
                     )
                 }
-            }
+                .padding(start = 8.dp) // 为左侧色块留出空间
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                // 顶部行：图标、名称、连续天数、展开按钮
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(stat.habit.color.copy(alpha = 0.15f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = stat.habit.icon,
+                            contentDescription = null,
+                            tint = stat.habit.color,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
 
-            // --- 下半部分：数据展示 (左右分栏或上下分栏) ---
-            // 这里采用简单的垂直排列，清晰明了
-            Column(
-                modifier = Modifier
-                    .weight(0.6f)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.SpaceEvenly
-            ) {
-                // 数据行 1：本月累计
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stat.habit.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (stat.streak > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.LocalFireDepartment,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF9800),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = " 连续 ${stat.streak} 天",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFF9800)
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(onClick = { isExpanded = !isExpanded }) {
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = "展开",
+                            modifier = Modifier.rotate(rotationState)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 2. 数据概览行
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    StatItem(label = "本月累计", value = "${stat.monthCount}次", color = stat.habit.color)
+                    StatItem(label = "距离上次", value = stat.durationString, color = MaterialTheme.colorScheme.onSurface)
+                    StatItem(label = "累计总量", value = "${stat.totalCount}次", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                // 3. 展开部分：贡献图 (使用 AnimatedVisibility 直接控制高度，不再需要 Card 额外动画)
+                AnimatedVisibility(
+                    visible = isExpanded,
+                    enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessLow)) + fadeIn(),
+                    exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessLow)) + fadeOut()
                 ) {
                     Column {
-                        Text("本月累计", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
-                        Text("${stat.currentMonth}月", style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
-                    }
-                    Row(verticalAlignment = Alignment.Bottom) {
+                        Spacer(modifier = Modifier.height(24.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        
                         Text(
-                            text = "${stat.monthCount}",
-                            style = MaterialTheme.typography.displayMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = stat.habit.color
+                            text = "打卡分布 (近6个月)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 12.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("次", style = MaterialTheme.typography.bodyLarge, color = Color.Gray, modifier = Modifier.padding(bottom = 6.dp))
+
+                        ContributionGrid(
+                            contributionData = stat.contributionData,
+                            baseColor = stat.habit.color
+                        )
                     }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
-                // 数据行 2：距离上次
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("距离上次", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
-
-                    Text(
-                        text = stat.durationString,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if(stat.lastCheckIn != null) MaterialTheme.colorScheme.onSurface else Color.Gray
-                    )
                 }
             }
         }
     }
 }
+
+@Composable
+fun StatItem(label: String, value: String, color: Color) {
+    Column {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = color
+        )
+    }
+}
+
+@Composable
+fun ContributionGrid(
+    contributionData: Map<LocalDate, Int>,
+    baseColor: Color
+) {
+    val today = LocalDate.now()
+    val weeksToShow = 24 
+    val startDate = today.minusWeeks(weeksToShow.toLong()).with(java.time.DayOfWeek.SUNDAY)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        for (w in 0 until weeksToShow) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (d in 0 until 7) {
+                    val currentDate = startDate.plusWeeks(w.toLong()).plusDays(d.toLong())
+                    
+                    if (currentDate.isAfter(today)) {
+                        Box(modifier = Modifier.size(10.dp))
+                    } else {
+                        val count = contributionData[currentDate] ?: 0
+                        val alpha = when {
+                            count == 0 -> 0.05f
+                            count == 1 -> 0.3f
+                            count == 2 -> 0.6f
+                            else -> 1f
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(baseColor.copy(alpha = alpha))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun HabitCardPreview() {
+    val sampleHabit = MOCK_HABITS.first()
+    val sampleData = HabitStatData(
+        habit = sampleHabit,
+        monthCount = 12,
+        totalCount = 156,
+        streak = 5,
+        isCheckedInToday = true,
+        lastCheckIn = java.time.LocalDateTime.now(),
+        durationString = "刚刚",
+        contributionData = mapOf(
+            LocalDate.now() to 1,
+            LocalDate.now().minusDays(1) to 2,
+            LocalDate.now().minusDays(3) to 1
+        )
+    )
+
+    MaterialTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            HabitCard(stat = sampleData)
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun HabitCardExpandedPreview() {
+    val sampleHabit = MOCK_HABITS.last()
+    val today = LocalDate.now()
+    val sampleData = HabitStatData(
+        habit = sampleHabit,
+        monthCount = 20,
+        totalCount = 312,
+        streak = 14,
+        isCheckedInToday = false,
+        lastCheckIn = java.time.LocalDateTime.now().minusDays(1),
+        durationString = "昨天",
+        contributionData = (0..60).associate { 
+            today.minusDays(it.toLong()) to (0..3).random() 
+        }
+    )
+
+    MaterialTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            HabitCard(stat = sampleData, initialExpanded = true)
+        }
+    }
+}
+

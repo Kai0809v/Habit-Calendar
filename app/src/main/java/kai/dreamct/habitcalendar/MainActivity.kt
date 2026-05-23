@@ -33,9 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -50,6 +48,7 @@ import kai.dreamct.habitcalendar.ui.screens.stats.StatsScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kai.dreamct.habitcalendar.ui.screens.home.HomeViewModel
 import kai.dreamct.habitcalendar.ui.theme.MyAppTheme
+import kai.dreamct.habitcalendar.ui.theme.naturalShadow
 
 
 class MainActivity : ComponentActivity() {
@@ -57,73 +56,70 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            // 关键：这里必须是你从Theme Builder导出的Theme函数名（比如MyAppTheme）
-            MyAppTheme( // 替换成导出的Theme函数名（比如AppTheme/YourAppNameTheme）
-                // darkTheme = false, // 按需设置深色/浅色主题
-                dynamicColor = false // 若不需要系统动态颜色，设为false
+            MyAppTheme(
+                dynamicColor = false
             ) {
                 HabitCalendarApp()
             }
         }
     }
 }
+
 @Composable
 fun HabitCalendarApp() {
     val navController = rememberNavController()
-    // 获取 ViewModel 实例 (它会自动初始化数据库)
     val homeViewModel: HomeViewModel = viewModel()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    
+    val isCalendarExpanded by homeViewModel.isCalendarExpanded.collectAsState()
     val isHome = currentRoute == "home"
-    val density = LocalDensity.current // 获取屏幕密度用于计算
+    val showFab = isHome && !isCalendarExpanded
 
-    // 状态
+    val density = LocalDensity.current
     var showWheel by remember { mutableStateOf(false) }
     var touchPosition by remember { mutableStateOf(Offset.Zero) }
 
     Box(modifier = Modifier.fillMaxSize()) {
 
-        // 1. 底层：Scaffold (内容 + 导航栏)
+        // 1. 内容层：Scaffold (仅用于状态栏控制)
         Scaffold(
-            contentWindowInsets = WindowInsets.systemBars,
-            bottomBar = {
-                FloatingNavBar(
-                    currentRoute = currentRoute,
-                    onNavigate = { route ->
-                        navController.navigate(route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
-                )
-            }
+            contentWindowInsets = WindowInsets.systemBars
         ) { innerPadding ->
             NavHost(
                 navController = navController,
                 startDestination = "home",
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier.padding(innerPadding),
+                enterTransition = { fadeIn() },
+                exitTransition = { fadeOut() },
+                popEnterTransition = { fadeIn() },
+                popExitTransition = { fadeOut() }
             ) {
                 composable("home") {
-                    // 传递 ViewModel 实例到 HomeScreen
                     HomeScreen(viewModel = homeViewModel)
                 }
-                composable("stats") { BackHandler { navController.navigate("home") }; StatsScreen() }
-                composable("settings") { BackHandler { navController.navigate("home") }; SettingsScreen() }
+                composable("stats") {
+                    BackHandler { navController.navigate("home") }
+                    StatsScreen()
+                }
+                composable("settings") {
+                    BackHandler { navController.navigate("home") }
+                    SettingsScreen()
+                }
             }
         }
 
-        // 2. 遮罩层
+        // 2. 遮罩层 (打卡轮盘激活时)
         if (showWheel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.5f))
-                    .pointerInput(Unit) {} // 拦截点击
+                    .pointerInput(Unit) {}
             )
         }
 
-        // 3. 悬浮按钮 + 轮盘 (位置固定)
+        // 3. 悬浮按钮 + 轮盘 (Z-10 实体层)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -132,7 +128,7 @@ fun HabitCalendarApp() {
             contentAlignment = Alignment.Center
         ) {
             AnimatedVisibility(
-                visible = isHome,
+                visible = showFab,
                 enter = scaleIn() + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
@@ -141,41 +137,57 @@ fun HabitCalendarApp() {
                     touchOffset = touchPosition,
                     onDragStart = {
                         showWheel = true
-                        touchPosition = Offset.Zero // 重置
+                        touchPosition = Offset.Zero
                     },
                     onDragEnd = {
-                        // 使用新的计算函数，包含 maxDistance 逻辑
                         val selected = calculateSelectedHabit(touchPosition, MOCK_HABITS, density)
                         if (selected != null) {
-                            println("记录事件: ${selected.name}")
-                            // 调用 ViewModel 保存数据
                             homeViewModel.addCheckIn(selected)
                         }
                         showWheel = false
                     },
                     onDragCancel = { showWheel = false },
-                    // 这里的 update 只更新数据，不改变 UI 位置
                     onDragUpdate = { dragAmount -> touchPosition += dragAmount }
                 )
             }
         }
+
+        // 4. 底部 Floating Deco 导航栏 (方案要求：Z-10 实体层)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 24.dp) // 调整位置：稍微抬高
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
+            FloatingNavBar(
+                currentRoute = currentRoute,
+                onNavigate = { route ->
+                    if (currentRoute != route) {
+                        navController.navigate(route) {
+                            popUpTo("home") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
+            )
+        }
     }
 }
-/** 悬浮按钮，图标为+ */
+
 @Composable
 fun FloatingWheelFab(
     isWheelVisible: Boolean,
-    touchOffset: Offset, // 这只是手指相对于中心的距离数据
+    touchOffset: Offset,
     onDragStart: () -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     onDragUpdate: (Offset) -> Unit
 ) {
-    // 外层 Box 负责监听手势，并且绝对居中
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(96.dp) // 设置触摸区域大小与按钮一致或稍大,B-surface中修改size参数
+            .size(96.dp)
             .pointerInput(Unit) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { onDragStart() },
@@ -183,32 +195,24 @@ fun FloatingWheelFab(
                     onDragCancel = { onDragCancel() },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        // 累加拖拽量，用于计算角度和距离，但不要把这个 offset 应用到布局上！
                         onDragUpdate(dragAmount)
                     }
                 )
             }
     ) {
-        // A. 轮盘 (Wheel)
-        // 注意：轮盘根据 isWheelVisible 缩放显示，位置始终居中
         val wheelScale by animateFloatAsState(
             targetValue = if (isWheelVisible) 1f else 0f,
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
         )
 
-        // 只有需要显示时才渲染，或者一直渲染但透明度为0
         if (isWheelVisible || wheelScale > 0.1f) {
             WheelPicker(
                 habits = MOCK_HABITS,
-                touchPosition = touchOffset, // 传入触摸偏移量用于高亮计算
-                modifier = Modifier
-                    // 这里不设置 size，由 WheelOverlay 内部控制 (200.dp)
-                    .scale(wheelScale)
+                touchPosition = touchOffset,
+                modifier = Modifier.scale(wheelScale)
             )
         }
 
-        // B. 按钮"+"区域(Fab)
-        // 按钮一直显示，长按时稍微变小一点作为反馈
         val fabScale by animateFloatAsState(if (isWheelVisible) 0.8f else 1f)
 
         Surface(
@@ -230,25 +234,28 @@ fun FloatingWheelFab(
         }
     }
 }
-// 导航栏 (稍微调整，去掉中间的Spacer，因为按钮已经去上面了)
+
 @Composable
 fun FloatingNavBar(
     currentRoute: String?,
     onNavigate: (String) -> Unit
 ) {
+    // 使其垂直对称，使用 32.dp 创建完美的胶囊形状 (高度为 64.dp)
+    val navShape = RoundedCornerShape(32.dp)
+    
     Surface(
         modifier = Modifier
-            .padding(horizontal = 48.dp, vertical = 24.dp) // 左右缩进多一点，显得更像悬浮胶囊
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 56.dp) // 进一步缩小宽度
             .height(64.dp)
-            .shadow(elevation = 12.dp, shape = RoundedCornerShape(32.dp)) // 增加阴影
-            .clip(RoundedCornerShape(32.dp)),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+            .fillMaxWidth()
+            .naturalShadow(elevation = 12.dp, shape = navShape, alpha = 0.1f)
+            .clip(navShape),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly // 均匀分布三个图标
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             NavBarItem(Icons.Default.BarChart, "统计", currentRoute == "stats") { onNavigate("stats") }
             NavBarItem(Icons.Default.CalendarToday, "日历", currentRoute == "home") { onNavigate("home") }
@@ -257,7 +264,6 @@ fun FloatingNavBar(
     }
 }
 
-// 别忘了把 NavBarItem 辅助函数保留在文件底部
 @Composable
 fun NavBarItem(
     icon: ImageVector,
@@ -265,15 +271,16 @@ fun NavBarItem(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val backgroundColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    val iconColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    // 增强选中态：使用更显著的 PrimaryContainer 颜色
+    val backgroundColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    val iconColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp)) // 更圆润的点击效果
             .background(backgroundColor)
             .clickable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 10.dp), // 增大点击区域
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

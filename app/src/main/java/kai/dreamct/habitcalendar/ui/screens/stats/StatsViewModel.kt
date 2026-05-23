@@ -11,16 +11,20 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
-// --- 修改点 1：合并后的单一数据模型 ---
+// --- 修改点 1：单一数据模型 ---
 data class HabitStatData(
     val habit: HabitType,
-    val monthCount: Int,      // 本月累积次数
-    val currentMonth: Int,    // 当前月份
-    val lastCheckIn: LocalDateTime?, // 上次打卡时间
-    val durationString: String // 距离上次的时间描述
+    val monthCount: Int,         // 本月累积次数
+    val totalCount: Int,         // 累计次数
+    val streak: Int,             // 当前连续打卡天数
+    val isCheckedInToday: Boolean, // 今日是否已打卡
+    val lastCheckIn: LocalDateTime?,
+    val durationString: String,
+    val contributionData: Map<LocalDate, Int> // 过去一年的打卡分布图
 )
 
 class StatsViewModel(application: Application) : AndroidViewModel(application) {
@@ -37,41 +41,68 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
         statCards = repository.allRecords.map { records ->
             val list = mutableListOf<HabitStatData>()
             val now = LocalDateTime.now()
-            val currentMonth = now.monthValue
+            val today = LocalDate.now()
 
-            // 遍历所有习惯
             MOCK_HABITS.forEach { habit ->
+                // 1. 过滤属于该习惯的记录
+                val habitRecords = records.filter { it.habitId == habit.id }
+                val checkInDates = habitRecords.map { it.checkInTime.toLocalDate() }.distinct().sortedDescending()
 
-                // 1. 计算本月打卡次数
-                val monthCount = records.count {
-                    it.habitId == habit.id &&
-                            it.checkInTime.monthValue == currentMonth &&
-                            it.checkInTime.year == now.year
+                // 2. 基本统计
+                val monthCount = habitRecords.count { 
+                    it.checkInTime.monthValue == today.monthValue && it.checkInTime.year == today.year 
+                }
+                val totalCount = habitRecords.size
+                val lastRecord = habitRecords.maxByOrNull { it.checkInTime }
+                val isCheckedInToday = checkInDates.contains(today)
+
+                // 3. 计算连续天数 (Streak)
+                var currentStreak = 0
+                if (checkInDates.isNotEmpty()) {
+                    var checkDate = if (isCheckedInToday) today else today.minusDays(1)
+                    if (checkInDates.contains(checkDate)) {
+                        for (date in checkInDates) {
+                            // 检查日期是否是连续的
+                            // 这里的 checkInDates 已经是降序排列
+                            // 比如 [今天, 昨天, 前天...]
+                            // 我们从起始日期（今天或昨天）开始逐一核对
+                            if (checkInDates.contains(checkDate)) {
+                                currentStreak++
+                                checkDate = checkDate.minusDays(1)
+                            } else {
+                                break
+                            }
+                        }
+                    }
                 }
 
-                // 2. 计算距离上次打卡
-                val lastRecord = records
-                    .filter { it.habitId == habit.id }
-                    .maxByOrNull { it.checkInTime }
-
+                // 4. 计算距离上次打卡
                 val durationStr = if (lastRecord != null) {
                     calculateDuration(lastRecord.checkInTime, now)
                 } else {
                     "从未开始"
                 }
 
-                // 3. 合并为一个对象
+                // 5. 生成贡献图数据 (过去 6 个月)
+                val contributionMap = habitRecords
+                    .filter { it.checkInTime.toLocalDate().isAfter(today.minusMonths(6)) }
+                    .groupBy { it.checkInTime.toLocalDate() }
+                    .mapValues { it.value.size }
+
                 list.add(
                     HabitStatData(
                         habit = habit,
                         monthCount = monthCount,
-                        currentMonth = currentMonth,
+                        totalCount = totalCount,
+                        streak = currentStreak,
+                        isCheckedInToday = isCheckedInToday,
                         lastCheckIn = lastRecord?.checkInTime,
-                        durationString = durationStr
+                        durationString = durationStr,
+                        contributionData = contributionMap
                     )
                 )
             }
-            list // 返回列表
+            list
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),

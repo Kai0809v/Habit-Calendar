@@ -33,6 +33,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentMonth = MutableStateFlow(YearMonth.now())
     val currentMonth = _currentMonth.asStateFlow()
 
+    /** 新增：管理日历是否展开的状态，以便同步到外部 UI (如 FAB 隐藏) */
+    private val _isCalendarExpanded = MutableStateFlow(false)
+    val isCalendarExpanded = _isCalendarExpanded.asStateFlow()
+
+    fun setCalendarExpanded(expanded: Boolean) {
+        _isCalendarExpanded.value = expanded
+    }
+
     /** 切换到上个月 */
     fun onPreviousMonth() {
         _currentMonth.update { it.minusMonths(1) }

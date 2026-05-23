@@ -28,6 +28,7 @@ fun CalendarView(
     currentMonth: YearMonth,
     records: List<CheckInRecord>,
     habits: List<HabitType>,
+    isExpanded: Boolean = true, // 是否展开
     onDateClick: (LocalDate) -> Unit
 ) {
     val daysInMonth = currentMonth.lengthOfMonth()
@@ -35,6 +36,22 @@ fun CalendarView(
 
     // 获取今天的日期用于对比
     val today = LocalDate.now()
+
+    // 计算总天数（包含填充）
+    val totalCells = firstDayOfWeek + daysInMonth
+    val totalRows = (totalCells + 6) / 7
+    
+    // 如果折叠，我们只显示最后两行（或者当前日期所在的行及其前一行）
+    val startCellIndex = if (isExpanded) 0 else {
+        if (currentMonth == YearMonth.now()) {
+            val todayCellIndex = firstDayOfWeek + today.dayOfMonth - 1
+            val todayRow = todayCellIndex / 7
+            val startRow = (todayRow - 1).coerceAtLeast(0)
+            startRow * 7
+        } else {
+            ((totalRows - 2) * 7).coerceAtLeast(0)
+        }
+    }
 
     Column {
         // 星期头
@@ -53,30 +70,34 @@ fun CalendarView(
         Spacer(modifier = Modifier.height(8.dp))
 
         // 日期网格
+        val calendarHeight = if (isExpanded) 350.dp else 130.dp
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(7),
             contentPadding = PaddingValues(vertical = 8.dp),
-            // 使用 wrapContentHeight 避免在 Column 中无限高度问题
-            modifier = Modifier.height(350.dp)
+            modifier = Modifier.height(calendarHeight)
         ) {
-            // 填充空白
-            items(firstDayOfWeek) {
-                Spacer(modifier = Modifier.aspectRatio(1f))
-            }
+            val cellCount = if (isExpanded) totalCells else 14
+            
+            items(cellCount) { index ->
+                val absoluteIndex = startCellIndex + index
+                if (absoluteIndex < firstDayOfWeek) {
+                    Spacer(modifier = Modifier.aspectRatio(1f))
+                } else if (absoluteIndex < totalCells) {
+                    val day = absoluteIndex - firstDayOfWeek + 1
+                    val date = currentMonth.atDay(day)
+                    val daysRecords = records.filter { it.dateTime.toLocalDate() == date }
 
-            // 填充日期
-            items(daysInMonth) { index ->
-                val day = index + 1
-                val date = currentMonth.atDay(day)
-                val daysRecords = records.filter { it.dateTime.toLocalDate() == date }
-
-                CalendarDayCell(
-                    day = day,
-                    isToday = date == today, // 传入是否是今天
-                    records = daysRecords,
-                    habits = habits,
-                    onClick = { onDateClick(date) }
-                )
+                    CalendarDayCell(
+                        day = day,
+                        isToday = date == today,
+                        records = daysRecords,
+                        habits = habits,
+                        onClick = { onDateClick(date) }
+                    )
+                } else {
+                    Spacer(modifier = Modifier.aspectRatio(1f))
+                }
             }
         }
     }
@@ -85,12 +106,11 @@ fun CalendarView(
 @Composable
 fun CalendarDayCell(
     day: Int,
-    isToday: Boolean, // 新增参数
+    isToday: Boolean,
     records: List<CheckInRecord>,
     habits: List<HabitType>,
     onClick: () -> Unit
 ) {
-    // 获取当前主题颜色
     val primaryColor = MaterialTheme.colorScheme.primary
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
@@ -106,25 +126,19 @@ fun CalendarDayCell(
         Canvas(modifier = Modifier.matchParentSize()) {
             val hasRecords = records.isNotEmpty()
 
-            // --- 1. 绘制背景/高亮 ---
             if (isToday) {
                 if (!hasRecords) {
-                    // 情况 A: 今天，且【无】打卡 -> 画实心圆背景
                     drawCircle(color = primaryColor)
                 } else {
-                    // 情况 B: 今天，且【有】打卡 -> 画外圈描边 (为了不遮挡扇形)
-                    // 使用 inset 稍微往内缩一点，防止边缘被 clip 切掉
                     drawCircle(
                         color = primaryColor,
-                        style = Stroke(width = 2.5.dp.toPx()) // 加粗描边
+                        style = Stroke(width = 2.5.dp.toPx())
                     )
                 }
             }
 
-            // --- 2. 绘制扇形统计图 (如果有记录) ---
             if (hasRecords) {
                 val sweepAngle = 360f / records.size
-                // 如果是今天且有记录，扇形稍微缩小一点点，让出位置给外面的圈圈，更有层次感
                 val scaleFactor = if (isToday) 0.85f else 1.0f
                 val radius = size.minDimension / 2 * scaleFactor
 
@@ -136,7 +150,6 @@ fun CalendarDayCell(
                         startAngle = index * sweepAngle - 90f,
                         sweepAngle = sweepAngle,
                         useCenter = true,
-                        // 自定义 Size 以实现缩放效果
                         topLeft = center.minus(androidx.compose.ui.geometry.Offset(radius, radius)),
                         size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2)
                     )
@@ -144,18 +157,12 @@ fun CalendarDayCell(
             }
         }
 
-        // --- 3. 绘制日期数字 ---
-        // 颜色逻辑：
-        // - 今天且没记录 -> 白色 (onPrimary)
-        // - 有记录 (无论是不是今天) -> 白色 (因为扇形通常颜色较深)
-        // - 普通日子没记录 -> 黑色 (onSurface)
         val textColor = when {
             isToday && records.isEmpty() -> onPrimaryColor
             records.isNotEmpty() -> Color.White
             else -> onSurfaceColor
         }
 
-        // 如果是今天，字体加粗
         val fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Normal
 
         Text(

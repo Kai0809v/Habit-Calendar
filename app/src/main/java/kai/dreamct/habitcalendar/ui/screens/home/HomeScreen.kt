@@ -3,39 +3,71 @@ package kai.dreamct.habitcalendar.ui.screens.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import kai.dreamct.habitcalendar.models.CheckInRecord
-import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.models.HabitType
+import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.ui.components.CalendarView
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
 import java.time.LocalDate
 import java.time.YearMonth
-import androidx.compose.ui.window.Dialog
-
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,16 +88,36 @@ fun HomeScreen(
     // --- 日历折叠状态 (连接到 ViewModel) ---
     val isCalendarExpanded by viewModel.isCalendarExpanded.collectAsState()
 
+    // 核心动画进度：0.0 (折叠) -> 1.0 (展开)
+    // 统一驱动所有组件，确保完全同步
+    val expansionProgress by animateFloatAsState(
+        targetValue = if (isCalendarExpanded) 1f else 0f,
+        animationSpec = spring(
+            stiffness = Spring.StiffnessLow,
+            dampingRatio = Spring.DampingRatioMediumBouncy // 添加阻尼比以改善弹性效果
+        ),
+        label = "ExpansionProgress"
+    )
+
     // 获取当前日期用于标题显示
     val today = remember { LocalDate.now() }
     val isShowingTodayMonth = currentMonth == YearMonth.now()
+
+    val scrollState = rememberScrollState()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(scrollState)
                 .padding(16.dp)
                 .padding(bottom = 112.dp) // 增加高度避让 (64 + 24 + 24)
+                .animateContentSize( // 使用更轻量的动画规格
+                    animationSpec = spring(
+                        stiffness = Spring.StiffnessMedium,
+                        dampingRatio = Spring.DampingRatioMediumBouncy
+                    )
+                )
         ) {
             // 1. 顶部：欢迎语和日期 (更现代的 Header)
             HomeHeader(
@@ -76,8 +128,8 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 2. 每日一言 (同步日历状态)
-            QuoteCard(isExpanded = isCalendarExpanded)
+            // 2. 每日一言 (同步动画进度)
+            QuoteCard(progress = expansionProgress)
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -89,19 +141,28 @@ fun HomeScreen(
             )
 
             // 4. 核心日历组件
-            val calendarScale by animateFloatAsState(targetValue = if (isCalendarExpanded) 1f else 0.98f)
+            val calendarScale by animateFloatAsState(
+                targetValue = if (isCalendarExpanded) 1f else 0.98f,
+                animationSpec = spring(
+                    stiffness = Spring.StiffnessMedium,
+                    dampingRatio = Spring.DampingRatioMediumBouncy
+                ),
+                label = "CalendarScale"
+            )
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .scale(calendarScale)
-                    .animateContentSize() // 展开/折叠动画
+                    .graphicsLayer {
+                        scaleX = calendarScale
+                        scaleY = calendarScale
+                    }
             ) {
                 CalendarView(
                     currentMonth = currentMonth,
                     records = uiRecords,
                     habits = MOCK_HABITS,
-                    isExpanded = isCalendarExpanded,
+                    progressProvider = { expansionProgress },
                     onDateClick = { date ->
                         selectedDate = date
                     }
@@ -114,7 +175,11 @@ fun HomeScreen(
                 ) {
                     IconButton(
                         onClick = { viewModel.setCalendarExpanded(!isCalendarExpanded) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier
+                            .size(32.dp)
+                            .graphicsLayer { // 添加图形层以提升性能
+                                clip = false
+                            }
                     ) {
                         Icon(
                             imageVector = if (isCalendarExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -199,27 +264,40 @@ fun HomeHeader(
 }
 
 @Composable
-fun QuoteCard(isExpanded: Boolean) {
-    val padding by animateDpAsState(targetValue = if (isExpanded) 20.dp else 12.dp)
+fun QuoteCard(progress: Float) {
+    // 使用 progress 手动插值，确保与外部完全同步
+    // 优化：固定 Padding 减少重排，通过内部缩放实现视觉变化
+    val padding = 16.dp 
+    val labelAlpha = progress // 标签跟随进度淡入淡出
+    
+    // 图标和文字的缩放比例 (0.8 -> 1.0)
+    val contentScale = lerp(0.85f, 1f, progress)
+
     val cardShape = RoundedCornerShape(24.dp)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .naturalShadow(elevation = 8.dp, shape = cardShape)
-            .animateContentSize(),
+            .naturalShadow(elevation = 8.dp, shape = cardShape),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
         ),
         shape = cardShape
     ) {
         Row(
-            modifier = Modifier.padding(padding),
+            modifier = Modifier
+                .padding(padding)
+                .graphicsLayer {
+                    // 仅对内容进行缩放，不改变 Row 本身的布局参数
+                    scaleX = contentScale
+                    scaleY = contentScale
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(if (isExpanded) 40.dp else 32.dp)
+                    .size(40.dp) // 固定大小
                     .background(MaterialTheme.colorScheme.secondary, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -227,21 +305,24 @@ fun QuoteCard(isExpanded: Boolean) {
                     imageVector = Icons.Default.Lightbulb,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSecondary,
-                    modifier = Modifier.size(if (isExpanded) 20.dp else 16.dp)
+                    modifier = Modifier.size(20.dp) // 固定大小
                 )
             }
             Spacer(modifier = Modifier.width(16.dp))
             Column {
-                if (isExpanded) {
-                    Text(
-                        text = "每日一言",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                    )
-                }
+                // 标签：通过 lambda 版 graphicsLayer 跳过重组阶段
                 Text(
-                    text = "“自律即自由。”",
-                    style = if (isExpanded) MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.bodyMedium,
+                    text = "每日一言",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.graphicsLayer { 
+                        alpha = labelAlpha 
+                    },
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                )
+                
+                Text(
+                    text = "“勉力躬行，力求上乘”",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
@@ -417,6 +498,72 @@ fun MonthHeader(
 
 @Preview(showBackground = true)
 @Composable
+fun CalendarCollapsedPreview() {
+    MaterialTheme {
+        Box(modifier = Modifier.background(Color.White).padding(16.dp)) {
+            CalendarView(
+                currentMonth = YearMonth.of(2026, 5),
+                records = (1..31).map { day ->
+                    CheckInRecord(
+                        id = day.toString(),
+                        dateTime = LocalDate.of(2026, 5, day).atTime(12, 0),
+                        habitId = MOCK_HABITS.first().id
+                    )
+                },
+                habits = MOCK_HABITS,
+                progressProvider = { 0f },
+                onDateClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun CalendarExpandedPreview() {
+    MaterialTheme {
+        Box(modifier = Modifier.background(Color.White).padding(16.dp)) {
+            CalendarView(
+                currentMonth = YearMonth.of(2026, 5),
+                records = (1..31).map { day ->
+                    CheckInRecord(
+                        id = day.toString(),
+                        dateTime = LocalDate.of(2026, 5, day).atTime(12, 0),
+                        habitId = MOCK_HABITS.first().id
+                    )
+                },
+                habits = MOCK_HABITS,
+                progressProvider = { 1f },
+                onDateClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun CalendarTransitionPreview() {
+    MaterialTheme {
+        Box(modifier = Modifier.background(Color.White).padding(16.dp)) {
+            CalendarView(
+                currentMonth = YearMonth.of(2026, 5),
+                records = (1..31).map { day ->
+                    CheckInRecord(
+                        id = day.toString(),
+                        dateTime = LocalDate.of(2026, 5, day).atTime(12, 0),
+                        habitId = MOCK_HABITS.first().id
+                    )
+                },
+                habits = MOCK_HABITS,
+                progressProvider = { 0.5f },
+                onDateClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
 fun HomeHeaderPreview() {
     MaterialTheme {
         Box(modifier = Modifier.padding(16.dp)) {
@@ -434,7 +581,7 @@ fun HomeHeaderPreview() {
 fun QuoteCardPreview() {
     MaterialTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            QuoteCard(isExpanded = true)
+            QuoteCard(progress = 1f)
         }
     }
 }
@@ -444,7 +591,7 @@ fun QuoteCardPreview() {
 fun QuoteCardShrunkPreview() {
     MaterialTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            QuoteCard(isExpanded = false)
+            QuoteCard(progress = 0f)
         }
     }
 }

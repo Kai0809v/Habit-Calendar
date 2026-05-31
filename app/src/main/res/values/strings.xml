@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">habitcalendar</string>
+    <string name="makeup_check_in_success">补卡成功</string>
 </resources>

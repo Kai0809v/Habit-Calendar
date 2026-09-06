@@ -1,4 +1,4 @@
-package kai.dreamct.habitcalendar.data.local
+﻿package kai.dreamct.habitcalendar.data.local
 
 import android.content.Context
 import androidx.room.Database
@@ -8,8 +8,8 @@ import androidx.room.TypeConverters
 import kai.dreamct.habitcalendar.data.local.dao.RecordDao
 import kai.dreamct.habitcalendar.data.local.entity.RecordEntity
 
-@Database(entities = [RecordEntity::class], version = 1, exportSchema = false)
-@TypeConverters(Converters::class) // 注册转换器
+@Database(entities = [RecordEntity::class], version = 2, exportSchema = false)
+@TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun recordDao(): RecordDao
@@ -24,7 +24,15 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "habit_calendar_db"
-                ).build()
+                )
+                    .addMigrations(
+                        object : androidx.room.migration.Migration(1, 2) {
+                            override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+                                database.execSQL("ALTER TABLE records ADD COLUMN durationMinutes INTEGER")
+                            }
+                        }
+                    )
+                    .build()
                 INSTANCE = instance
                 instance
             }

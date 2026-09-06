@@ -1,6 +1,5 @@
 package kai.dreamct.habitcalendar.ui.screens.home
 
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -9,59 +8,71 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import kai.dreamct.habitcalendar.models.CheckInRecord
+import kai.dreamct.habitcalendar.models.CheckInType
 import kai.dreamct.habitcalendar.models.HabitType
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.ui.components.CalendarView
@@ -75,123 +86,76 @@ import java.time.format.DateTimeFormatter
 fun HomeScreen(
     viewModel: HomeViewModel
 ) {
-    // 1. 观察数据库数据
     val uiRecords by viewModel.uiRecords.collectAsState()
-
-    // --- 选中的日期 ---
-    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
-    val sheetState = rememberModalBottomSheetState()
-
-    //  ViewModel 状态 (日历当前显示的月份)
     val currentMonth by viewModel.currentMonth.collectAsState()
-
-    // --- 日历折叠状态 (连接到 ViewModel) ---
     val isCalendarExpanded by viewModel.isCalendarExpanded.collectAsState()
+    val sheetState = rememberModalBottomSheetState()
+    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
 
-    // 核心动画进度：0.0 (折叠) -> 1.0 (展开)
-    // 统一驱动所有组件，确保完全同步
     val expansionProgress by animateFloatAsState(
         targetValue = if (isCalendarExpanded) 1f else 0f,
         animationSpec = spring(
             stiffness = Spring.StiffnessLow,
-            dampingRatio = Spring.DampingRatioMediumBouncy // 添加阻尼比以改善弹性效果
+            dampingRatio = Spring.DampingRatioMediumBouncy
         ),
         label = "ExpansionProgress"
     )
 
-    // 获取当前日期用于标题显示
     val today = remember { LocalDate.now() }
     val isShowingTodayMonth = currentMonth == YearMonth.now()
-
     val scrollState = rememberScrollState()
+
+    // 今日完成数据（包含时长信息，供 DURATION 类型汇总）
+    val todayRecords by remember(uiRecords) {
+        derivedStateOf { uiRecords.filter { it.dateTime.toLocalDate() == today } }
+    }
+    // 时长输入对话框当前关联的习惯（非 null 即显示对话框）
+    var durationDialogHabit by remember { mutableStateOf<HabitType?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(16.dp)
-                .padding(bottom = 112.dp) // 增加高度避让 (64 + 24 + 24)
-                .animateContentSize( // 使用更轻量的动画规格
+                .background(MaterialTheme.colorScheme.background)
+                .padding(horizontal = 20.dp)
+                .padding(top = 24.dp, bottom = 200.dp)
+                .animateContentSize(
                     animationSpec = spring(
                         stiffness = Spring.StiffnessMedium,
                         dampingRatio = Spring.DampingRatioMediumBouncy
                     )
-                )
-        ) {
-            // 1. 顶部：欢迎语和日期 (更现代的 Header)
-            HomeHeader(
-                today = today,
-                showJumpButton = !isShowingTodayMonth,
-                onJumpToToday = { viewModel.jumpToToday() }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 2. 每日一言 (同步动画进度)
-            QuoteCard(progress = expansionProgress)
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // 3. 月份导航与标题
-            MonthHeader(
-                currentMonth = currentMonth,
-                onPrevious = { viewModel.onPreviousMonth() },
-                onNext = { viewModel.onNextMonth() }
-            )
-
-            // 4. 核心日历组件
-            val calendarScale by animateFloatAsState(
-                targetValue = if (isCalendarExpanded) 1f else 0.98f,
-                animationSpec = spring(
-                    stiffness = Spring.StiffnessMedium,
-                    dampingRatio = Spring.DampingRatioMediumBouncy
                 ),
-                label = "CalendarScale"
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            // 1. 顶部合并卡片（日期 + 每日一言）
+            HomeTopCard(today = today)
+
+            // 2. 日历卡片（页面主体）
+            CalendarCard(
+                currentMonth = currentMonth,
+                isExpanded = isCalendarExpanded,
+                expansionProgress = expansionProgress,
+                records = uiRecords,
+                habits = MOCK_HABITS,
+                showJumpButton = !isShowingTodayMonth,
+                onPreviousMonth = { viewModel.onPreviousMonth() },
+                onNextMonth = { viewModel.onNextMonth() },
+                onJumpToToday = { viewModel.jumpToToday() },
+                onToggleExpand = { viewModel.setCalendarExpanded(!isCalendarExpanded) },
+                onDateClick = { date -> selectedDate = date }
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = calendarScale
-                        scaleY = calendarScale
-                    }
-            ) {
-                CalendarView(
-                    currentMonth = currentMonth,
-                    records = uiRecords,
-                    habits = MOCK_HABITS,
-                    progressProvider = { expansionProgress },
-                    onDateClick = { date ->
-                        selectedDate = date
-                    }
-                )
-
-                // 展开/折叠切换按钮
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    IconButton(
-                        onClick = { viewModel.setCalendarExpanded(!isCalendarExpanded) },
-                        modifier = Modifier
-                            .size(32.dp)
-                            .graphicsLayer { // 添加图形层以提升性能
-                                clip = false
-                            }
-                    ) {
-                        Icon(
-                            imageVector = if (isCalendarExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCalendarExpanded) "折叠" else "展开",
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                        )
-                    }
-                }
-            }
+            // 3. 今日习惯快捷打卡
+            TodayHabitsSection(
+                habits = MOCK_HABITS,
+                todayRecords = todayRecords,
+                onCheckIn = { habit -> viewModel.addCheckIn(habit) },
+                onDurationCheckIn = { habit -> durationDialogHabit = habit }
+            )
         }
 
-        // 5. 底部抽屉 (代替 Dialog)
+        // 底部抽屉详情
         if (selectedDate != null) {
             val daysRecords = uiRecords.filter { it.dateTime.toLocalDate() == selectedDate }
 
@@ -208,55 +172,167 @@ fun HomeScreen(
                 )
             }
         }
+
+        // 时长记录类习惯的打卡对话框
+        durationDialogHabit?.let { habit ->
+            DurationInputDialog(
+                habit = habit,
+                onDismiss = { durationDialogHabit = null },
+                onConfirm = { minutes ->
+                    viewModel.addCheckIn(habit = habit, durationMinutes = minutes)
+                    durationDialogHabit = null
+                }
+            )
+        }
     }
 }
 
 @Composable
-fun HomeHeader(
-    today: LocalDate,
-    showJumpButton: Boolean,
-    onJumpToToday: () -> Unit
-) {
+fun HomeTopCard(today: LocalDate) {
     val greeting = when (java.time.LocalTime.now().hour) {
         in 5..11 -> "早上好"
         in 12..17 -> "下午好"
         else -> "晚上好"
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    val weekDay = when (today.dayOfWeek.value) {
+        1 -> "周一"
+        2 -> "周二"
+        3 -> "周三"
+        4 -> "周四"
+        5 -> "周五"
+        6 -> "周六"
+        else -> "周日"
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .naturalShadow(elevation = 8.dp, shape = RoundedCornerShape(28.dp)),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
+            // 日期 + 问候
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${today.monthValue}月${today.dayOfMonth}日",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "$weekDay · $greeting",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 每日一言
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "✦",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "每日一言",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "勉力躬行，力求上乘",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TodayHabitsSection(
+    habits: List<HabitType>,
+    todayRecords: List<CheckInRecord>,
+    onCheckIn: (HabitType) -> Unit,
+    onDurationCheckIn: (HabitType) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = greeting,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "今日习惯",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "${today.monthValue}月${today.dayOfMonth}日",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
+                text = "点击快速打卡",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
         }
 
-        // 回到今天按钮 (仅在非本月时显示)
-        AnimatedVisibility(
-            visible = showJumpButton,
-            enter = fadeIn(),
-            exit = fadeOut()
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp)
         ) {
-            FilledTonalIconButton(
-                onClick = onJumpToToday,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Today,
-                    contentDescription = "回到今天",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+            items(habits, key = { it.id }) { habit ->
+                // 今日该习惯的打卡次数（SINGLE / MULTIPLE 用）
+                val todayCount = todayRecords.count { it.habitId == habit.id }
+                // 今日该习惯累计时长分钟（DURATION 用，汇总所有记录的 durationMinutes）
+                val todayMinutes = todayRecords
+                    .filter { it.habitId == habit.id }
+                    .sumOf { it.durationMinutes ?: 0 }
+                // 根据打卡类型决定点击行为：时长类型弹出输入框，其余直接打卡
+                val onClick: () -> Unit = when (habit.config.type) {
+                    CheckInType.DURATION -> { { onDurationCheckIn(habit) } }
+                    else -> { { onCheckIn(habit) } }
+                }
+                HabitQuickCard(
+                    habit = habit,
+                    todayCount = todayCount,
+                    todayMinutes = todayMinutes,
+                    onClick = onClick
                 )
             }
         }
@@ -264,70 +340,196 @@ fun HomeHeader(
 }
 
 @Composable
-fun QuoteCard(progress: Float) {
-    // 使用 progress 手动插值，确保与外部完全同步
-    // 优化：固定 Padding 减少重排，通过内部缩放实现视觉变化
-    val padding = 16.dp 
-    val labelAlpha = progress // 标签跟随进度淡入淡出
-    
-    // 图标和文字的缩放比例 (0.8 -> 1.0)
-    val contentScale = lerp(0.85f, 1f, progress)
+fun HabitQuickCard(
+    habit: HabitType,
+    todayCount: Int,
+    todayMinutes: Int,
+    onClick: () -> Unit
+) {
+    val config = habit.config
+    // 统一用进度比例（0~1）和目标值来描述打卡状态
+    val progress: Float
+    val progressText: String
+    val canCheckIn: Boolean
 
-    val cardShape = RoundedCornerShape(24.dp)
+    when (config.type) {
+        CheckInType.SINGLE -> {
+            val done = todayCount > 0
+            progress = if (done) 1f else 0f
+            progressText = "${if (done) 1 else 0}/1"
+            canCheckIn = !done
+        }
+        CheckInType.MULTIPLE -> {
+            val target = config.dailyTargetCount
+            progress = (todayCount.toFloat() / target).coerceIn(0f, 1f)
+            progressText = "$todayCount/$target"
+            canCheckIn = todayCount < target
+        }
+        CheckInType.DURATION -> {
+            val target = config.dailyTargetMinutes
+            progress = (todayMinutes.toFloat() / target).coerceIn(0f, 1f)
+            progressText = formatDurationProgress(todayMinutes, target)
+            canCheckIn = true
+        }
+    }
+
+    val isCompleted = progress >= 1f
+    // 完成色和未完成色
+    val completedColor = MaterialTheme.colorScheme.secondaryContainer
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val contentColor = if (isCompleted) MaterialTheme.colorScheme.onSecondaryContainer
+                       else MaterialTheme.colorScheme.onSurface
+    val iconColor = if (isCompleted) MaterialTheme.colorScheme.secondary else habit.color
 
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .naturalShadow(elevation = 8.dp, shape = cardShape),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
-        ),
-        shape = cardShape
+            .width(100.dp)
+            .height(142.dp)
+            .clickable(enabled = canCheckIn, onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isCompleted) 0.dp else 2.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .padding(padding)
-                .graphicsLayer {
-                    // 仅对内容进行缩放，不改变 Row 本身的布局参数
-                    scaleX = contentScale
-                    scaleY = contentScale
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                },
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .drawBehind {
+                    // 底色
+                    drawRect(color = surfaceColor)
+                    // 从下往上按进度填充完成色
+                    if (progress > 0f) {
+                        val fillHeight = size.height * progress
+                        drawRect(
+                            color = completedColor,
+                            topLeft = Offset(0f, size.height - fillHeight),
+                            size = Size(size.width, fillHeight)
+                        )
+                    }
+                }
+                .padding(14.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp) // 固定大小
-                    .background(MaterialTheme.colorScheme.secondary, CircleShape),
-                contentAlignment = Alignment.Center
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Lightbulb,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondary,
-                    modifier = Modifier.size(20.dp) // 固定大小
-                )
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                // 标签：通过 lambda 版 graphicsLayer 跳过重组阶段
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(
+                            if (isCompleted) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+                            else habit.color.copy(alpha = 0.12f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isCompleted) Icons.Default.Check else habit.icon,
+                        contentDescription = habit.name,
+                        tint = iconColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "每日一言",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.graphicsLayer { 
-                        alpha = labelAlpha 
-                    },
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                    text = habit.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
                 )
-                
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "“勉力躬行，力求上乘”",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                    text = progressText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isCompleted) MaterialTheme.colorScheme.secondary
+                           else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
         }
     }
+}
+
+// 格式化时长类打卡的进度文本，例如 "2h 0m / 3h"
+private fun formatDurationProgress(minutes: Int, targetMinutes: Int): String {
+    val h = minutes / 60
+    val m = minutes % 60
+    val targetH = targetMinutes / 60
+    val targetM = targetMinutes % 60
+    val currentStr = if (h > 0) "${h}h ${m}m" else "${m}m"
+    val targetStr = when {
+        targetH > 0 && targetM > 0 -> "${targetH}h ${targetM}m"
+        targetH > 0 -> "${targetH}h"
+        else -> "${targetM}m"
+    }
+    return "$currentStr / $targetStr"
+}
+
+// 时长记录类打卡的输入对话框
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DurationInputDialog(
+    habit: HabitType,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val config = habit.config
+    // 默认值取习惯配置中的默认时长
+    var minutesText by remember {
+        mutableStateOf(config.defaultDurationMinutes.toString())
+    }
+    // 是否允许手动编辑时长
+    val isEditable = config.allowManualDurationEdit
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "打卡 - ${habit.name}") },
+        text = {
+            Column {
+                Text(
+                    text = "时长（分钟）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { input ->
+                        if (isEditable) {
+                            // 仅允许输入数字，最多 4 位
+                            minutesText = input.filter { it.isDigit() }.take(4)
+                        }
+                    },
+                    enabled = isEditable,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                if (!isEditable) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "当前习惯不可编辑时长，使用默认时长",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val minutes = minutesText.toIntOrNull() ?: config.defaultDurationMinutes
+                onConfirm(minutes)
+            }) {
+                Text("确认")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
 }
 
 @Composable
@@ -337,30 +539,76 @@ fun DayDetailContent(
     habits: List<HabitType>
 ) {
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val weekDay = when (date.dayOfWeek.value) {
+        1 -> "周一"
+        2 -> "周二"
+        3 -> "周三"
+        4 -> "周四"
+        5 -> "周五"
+        6 -> "周六"
+        else -> "周日"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
-            .padding(bottom = 48.dp) // 给底部留点空间
+            .padding(bottom = 48.dp)
     ) {
-        Text(
-            text = "${date.monthValue}月${date.dayOfMonth}日 打卡记录",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 24.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "${date.monthValue}月${date.dayOfMonth}日",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = weekDay,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "${records.size} 次打卡",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         if (records.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    "今天还没有打卡哦",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        "今天还没有打卡哦",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
             }
         } else {
             records.sortedBy { it.dateTime }.forEach { record ->
@@ -380,218 +628,273 @@ fun DetailItem(
     habit: HabitType,
     formatter: DateTimeFormatter
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        ),
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
-                .height(IntrinsicSize.Min), // 让 Row 紧贴内容高度，方便画垂直条
+                .height(IntrinsicSize.Min)
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. 左侧粗色块
             Box(
                 modifier = Modifier
-                    .width(8.dp)
-                    .fillMaxHeight()
-                    .background(habit.color)
-            )
-
-            Row(
-                modifier = Modifier
-                    .padding(12.dp)
-                    .weight(1f),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(48.dp)
+                    .background(habit.color.copy(alpha = 0.15f), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                // 2. 图标背景
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(habit.color.copy(alpha = 0.2f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = habit.icon,
-                        contentDescription = null,
-                        tint = habit.color,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(16.dp))
-
-                // 3. 标题和时间
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = habit.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = record.dateTime.format(formatter),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // 4. 右侧状态
                 Icon(
-                    imageVector = Icons.Default.CheckCircle,
+                    imageVector = habit.icon,
                     contentDescription = null,
                     tint = habit.color,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = habit.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = record.dateTime.format(formatter),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = habit.color.copy(alpha = 0.12f),
+                modifier = Modifier.padding(start = 8.dp)
+            ) {
+                Text(
+                    text = "已完成",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = habit.color,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
         }
     }
 }
 
-// --- 新增组件：月份导航头 ---
 @Composable
 fun MonthHeader(
     currentMonth: YearMonth,
+    showJumpButton: Boolean,
     onPrevious: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    onJumpToToday: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.padding(bottom = 16.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Text(
+            text = "${currentMonth.year}年 ${currentMonth.monthValue}月",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 回到今天按钮
+            AnimatedVisibility(
+                visible = showJumpButton,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    IconButton(onClick = onJumpToToday, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Today,
+                            contentDescription = "回到今天",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.size(36.dp)
+            ) {
+                IconButton(onClick = onPrevious, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "上个月",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.size(36.dp)
+            ) {
+                IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "下个月",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CalendarCard(
+    currentMonth: YearMonth,
+    isExpanded: Boolean,
+    expansionProgress: Float,
+    records: List<CheckInRecord>,
+    habits: List<HabitType>,
+    showJumpButton: Boolean,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onJumpToToday: () -> Unit,
+    onToggleExpand: () -> Unit,
+    onDateClick: (LocalDate) -> Unit
+) {
+    val cardShape = RoundedCornerShape(28.dp)
+    val calendarScale by animateFloatAsState(
+        targetValue = if (isExpanded) 1f else 0.98f,
+        animationSpec = spring(
+            stiffness = Spring.StiffnessMedium,
+            dampingRatio = Spring.DampingRatioMediumBouncy
+        ),
+        label = "CalendarScale"
+    )
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .naturalShadow(elevation = 6.dp, shape = cardShape, alpha = 0.08f),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
         ) {
-            // 上个月按钮
-            IconButton(onClick = onPrevious) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "上个月",
-                    tint = MaterialTheme.colorScheme.primary
+            MonthHeader(
+                currentMonth = currentMonth,
+                showJumpButton = showJumpButton,
+                onPrevious = onPreviousMonth,
+                onNext = onNextMonth,
+                onJumpToToday = onJumpToToday
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = calendarScale
+                        scaleY = calendarScale
+                    }
+            ) {
+                CalendarView(
+                    currentMonth = currentMonth,
+                    records = records,
+                    habits = habits,
+                    progressProvider = { expansionProgress },
+                    onDateClick = onDateClick
                 )
+
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val icon = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown
+                    val desc = if (isExpanded) "折叠" else "展开"
+                    IconButton(
+                        onClick = onToggleExpand,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = desc,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             }
-
-            // 月份标题 (加粗显示)
-            Text(
-                text = "${currentMonth.year}年 ${currentMonth.monthValue}月",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            // 下个月按钮
-            IconButton(onClick = onNext) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "下个月",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
         }
     }
 }
 
-@Preview(showBackground = true)
-@Composable
-fun CalendarCollapsedPreview() {
-    MaterialTheme {
-        Box(modifier = Modifier.background(Color.White).padding(16.dp)) {
-            CalendarView(
-                currentMonth = YearMonth.of(2026, 5),
-                records = (1..31).map { day ->
-                    CheckInRecord(
-                        id = day.toString(),
-                        dateTime = LocalDate.of(2026, 5, day).atTime(12, 0),
-                        habitId = MOCK_HABITS.first().id
-                    )
-                },
-                habits = MOCK_HABITS,
-                progressProvider = { 0f },
-                onDateClick = {}
-            )
-        }
-    }
-}
+// ==================== Previews ====================
 
 @Preview(showBackground = true)
 @Composable
-fun CalendarExpandedPreview() {
-    MaterialTheme {
-        Box(modifier = Modifier.background(Color.White).padding(16.dp)) {
-            CalendarView(
-                currentMonth = YearMonth.of(2026, 5),
-                records = (1..31).map { day ->
-                    CheckInRecord(
-                        id = day.toString(),
-                        dateTime = LocalDate.of(2026, 5, day).atTime(12, 0),
-                        habitId = MOCK_HABITS.first().id
-                    )
-                },
-                habits = MOCK_HABITS,
-                progressProvider = { 1f },
-                onDateClick = {}
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun CalendarTransitionPreview() {
-    MaterialTheme {
-        Box(modifier = Modifier.background(Color.White).padding(16.dp)) {
-            CalendarView(
-                currentMonth = YearMonth.of(2026, 5),
-                records = (1..31).map { day ->
-                    CheckInRecord(
-                        id = day.toString(),
-                        dateTime = LocalDate.of(2026, 5, day).atTime(12, 0),
-                        habitId = MOCK_HABITS.first().id
-                    )
-                },
-                habits = MOCK_HABITS,
-                progressProvider = { 0.5f },
-                onDateClick = {}
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun HomeHeaderPreview() {
+fun HomeTopCardPreview() {
     MaterialTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            HomeHeader(
-                today = LocalDate.now(),
-                showJumpButton = true,
-                onJumpToToday = {}
+            HomeTopCard(today = LocalDate.now())
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun TodayHabitsSectionPreview() {
+    MaterialTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            TodayHabitsSection(
+                habits = MOCK_HABITS,
+                todayRecords = listOf(
+                    // SINGLE（阅读）：已打卡 1 次
+                    CheckInRecord(
+                        id = "p1",
+                        dateTime = java.time.LocalDateTime.now(),
+                        habitId = MOCK_HABITS.first().id
+                    ),
+                    // MULTIPLE（编程）：已打卡 2 次，目标 3
+                    CheckInRecord(
+                        id = "p2",
+                        dateTime = java.time.LocalDateTime.now(),
+                        habitId = MOCK_HABITS[2].id
+                    ),
+                    CheckInRecord(
+                        id = "p3",
+                        dateTime = java.time.LocalDateTime.now(),
+                        habitId = MOCK_HABITS[2].id
+                    ),
+                    // DURATION（学习）：累计 120 分钟，目标 180
+                    CheckInRecord(
+                        id = "p4",
+                        dateTime = java.time.LocalDateTime.now(),
+                        habitId = MOCK_HABITS[1].id,
+                        durationMinutes = 120
+                    )
+                ),
+                onCheckIn = {},
+                onDurationCheckIn = {}
             )
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun QuoteCardPreview() {
-    MaterialTheme {
-        Box(modifier = Modifier.padding(16.dp)) {
-            QuoteCard(progress = 1f)
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun QuoteCardShrunkPreview() {
-    MaterialTheme {
-        Box(modifier = Modifier.padding(16.dp)) {
-            QuoteCard(progress = 0f)
         }
     }
 }
@@ -602,7 +905,7 @@ fun DetailItemPreview() {
     val sampleHabit = MOCK_HABITS.first()
     val sampleRecord = CheckInRecord("1", java.time.LocalDateTime.now(), sampleHabit.id)
     val formatter = DateTimeFormatter.ofPattern("HH:mm")
-    
+
     MaterialTheme {
         Box(modifier = Modifier.padding(16.dp)) {
             DetailItem(record = sampleRecord, habit = sampleHabit, formatter = formatter)

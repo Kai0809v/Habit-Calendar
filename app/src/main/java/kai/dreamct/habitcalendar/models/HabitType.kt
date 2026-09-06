@@ -11,71 +11,106 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-// 习惯类型（例如：读书、运动）
+enum class CheckInType(val displayName: String) {
+    SINGLE("单日单次"),
+    MULTIPLE("单日多次"),
+    DURATION("时长记录")
+}
+
+data class HabitTypeConfig(
+    val type: CheckInType = CheckInType.SINGLE,
+    val dailyTargetCount: Int = 1,
+    val defaultDurationMinutes: Int = 60,
+    val dailyTargetMinutes: Int = 120,
+    val allowManualDurationEdit: Boolean = true
+)
+
 data class HabitType(
     val id: String,
     val name: String,
     val color: Color,
-    val icon: ImageVector
-)
+    val icon: ImageVector,
+    val config: HabitTypeConfig = HabitTypeConfig()
+) {
+    val isSingleCheckIn: Boolean get() = config.type == CheckInType.SINGLE
+    val isDurationType: Boolean get() = config.type == CheckInType.DURATION
+}
 
-// 打卡记录
 data class CheckInRecord(
     val id: String = java.util.UUID.randomUUID().toString(),
     val dateTime: LocalDateTime,
-    val habitId: String
+    val habitId: String,
+    val durationMinutes: Int? = null
 )
 
-// 常用颜色库
+data class HabitSummary(
+    val habit: HabitType,
+    val todayCount: Int,
+    val totalCount: Int,
+    val todayDurationMinutes: Int,
+    val totalDurationMinutes: Int
+)
+
+data class ChartDataPoint(
+    val label: String,
+    val date: LocalDate,
+    val values: Map<String, Float>
+)
+
+enum class TimeScale(val displayName: String) {
+    DAY("日"), WEEK("周"), MONTH("月")
+}
+
+enum class ChartMetric(val displayName: String) {
+    COUNT("次数"), DURATION("时长")
+}
+
 val COMMON_COLORS = listOf(
-    Color(0xFFEF5350), // 红色
-    Color(0xFFEC407A), // 粉色
-    Color(0xFFAB47BC), // 紫色
-    Color(0xFF7E57C2), // 深紫
-    Color(0xFF5C6BC0), // 靛蓝
-    Color(0xFF42A5F5), // 蓝色
-    Color(0xFF29B6F6), // 浅蓝
-    Color(0xFF26C6DA), // 青色
-    Color(0xFF26A69A), // 蓝绿
-    Color(0xFF66BB6A), // 绿色
-    Color(0xFF9CCC65), // 浅绿
-    Color(0xFFD4E157), // 柠檬黄
-    Color(0xFFFFEE58), // 黄色
-    Color(0xFFFFCA28), // 琥珀色
-    Color(0xFFFFA726), // 橙色
-    Color(0xFFFF7043), // 深橙
+    Color(0xFFEF5350), Color(0xFFEC407A), Color(0xFFAB47BC), Color(0xFF7E57C2),
+    Color(0xFF5C6BC0), Color(0xFF42A5F5), Color(0xFF29B6F6), Color(0xFF26C6DA),
+    Color(0xFF26A69A), Color(0xFF66BB6A), Color(0xFF9CCC65), Color(0xFFD4E157),
+    Color(0xFFFFEE58), Color(0xFFFFCA28), Color(0xFFFFA726), Color(0xFFFF7043),
 )
 
-// 常用图标库
 val COMMON_ICONS = listOf(
-    Icons.Default.Book,
-    Icons.Default.Psychology,
-    Icons.Default.Code,
-    Icons.Default.SelfImprovement,
-    Icons.Default.Wash,
-    Icons.Default.FitnessCenter,
-    Icons.Default.Star,
-    Icons.Default.Favorite,
-    Icons.Default.Brush,
-    Icons.Default.MusicNote,
-    Icons.Default.DirectionsRun,
-    Icons.Default.DirectionsBike,
-    Icons.Default.Restaurant,
-    Icons.Default.LocalDrink,
-    Icons.Default.Bedtime,
-    Icons.Default.WbSunny,
-    Icons.Default.CheckCircle,
-    Icons.Default.Edit,
-    Icons.Default.CameraAlt,
-    Icons.Default.Coffee
+    Icons.Default.Book, Icons.Default.Psychology, Icons.Default.Code,
+    Icons.Default.SelfImprovement, Icons.Default.Wash, Icons.Default.FitnessCenter,
+    Icons.Default.Star, Icons.Default.Favorite, Icons.Default.Brush,
+    Icons.Default.MusicNote, Icons.Default.DirectionsRun, Icons.Default.DirectionsBike,
+    Icons.Default.Restaurant, Icons.Default.LocalDrink, Icons.Default.Bedtime,
+    Icons.Default.WbSunny, Icons.Default.CheckCircle, Icons.Default.Edit,
+    Icons.Default.CameraAlt, Icons.Default.Coffee
 )
 
-// 模拟数据（实际开发中应从 Repository/Room 获取）
 val MOCK_HABITS = mutableStateListOf(
-    HabitType("1", "阅读", Color(0xFF64B5F6), Icons.Default.Book), // 蓝
-    HabitType("2", "学习", Color(0xFF81C784), Icons.Default.Psychology), // 绿
-    HabitType("3", "编程", Color(0xFFFFB74D), Icons.Default.Code), // 橙
-    HabitType("4", "冥想", Color(0xFFBA68C8), Icons.Default.SelfImprovement), // 紫
-    HabitType("5", "洗头", Color(0xFFAED581), Icons.Default.Wash), // 黄
-    HabitType("6", "锻炼", Color(0xFFEF5350), Icons.Default.FitnessCenter),
+    HabitType(
+        id = "1", name = "阅读", color = Color(0xFF64B5F6), icon = Icons.Default.Book,
+        config = HabitTypeConfig(type = CheckInType.SINGLE)
+    ),
+    HabitType(
+        id = "2", name = "学习", color = Color(0xFF81C784), icon = Icons.Default.Psychology,
+        config = HabitTypeConfig(
+            type = CheckInType.DURATION,
+            defaultDurationMinutes = 60,
+            dailyTargetMinutes = 180,
+            dailyTargetCount = 3,
+            allowManualDurationEdit = true
+        )
+    ),
+    HabitType(
+        id = "3", name = "编程", color = Color(0xFFFFB74D), icon = Icons.Default.Code,
+        config = HabitTypeConfig(type = CheckInType.MULTIPLE, dailyTargetCount = 3)
+    ),
+    HabitType(
+        id = "4", name = "冥想", color = Color(0xFFBA68C8), icon = Icons.Default.SelfImprovement,
+        config = HabitTypeConfig(type = CheckInType.SINGLE)
+    ),
+    HabitType(
+        id = "5", name = "洗头", color = Color(0xFFAED581), icon = Icons.Default.Wash,
+        config = HabitTypeConfig(type = CheckInType.SINGLE)
+    ),
+    HabitType(
+        id = "6", name = "锻炼", color = Color(0xFFEF5350), icon = Icons.Default.FitnessCenter,
+        config = HabitTypeConfig(type = CheckInType.MULTIPLE, dailyTargetCount = 2)
+    ),
 )

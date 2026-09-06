@@ -14,7 +14,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AddTask
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -29,10 +40,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kai.dreamct.habitcalendar.data.local.AppDatabase
 import kai.dreamct.habitcalendar.data.local.entity.RecordEntity
+import kai.dreamct.habitcalendar.models.CheckInType
 import kai.dreamct.habitcalendar.models.COMMON_COLORS
 import kai.dreamct.habitcalendar.models.COMMON_ICONS
 import kai.dreamct.habitcalendar.models.HabitType
+import kai.dreamct.habitcalendar.models.HabitTypeConfig
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
+import kai.dreamct.habitcalendar.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,7 +54,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import kai.dreamct.habitcalendar.R
 
 @Preview(showBackground = true)
 @Composable
@@ -54,131 +67,109 @@ fun SettingsScreen() {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(scrollState)
-            .padding(16.dp)
+            .padding(horizontal = 20.dp)
     ) {
+        Spacer(modifier = Modifier.height(24.dp))
+
         Text(
             text = "设置",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(vertical = 16.dp)
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "管理习惯与个性化选项",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
         )
 
-        // 0. 打卡管理 (新)
+        // 打卡管理
         SettingsSectionTitle("打卡管理")
-        ElevatedCard(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                SettingListItem(
-                    title = "管理打卡项目",
-                    subtitle = "增加、删除或修改图标颜色",
-                    icon = Icons.Default.EditCalendar,
-                    onClick = { showManageHabits = true }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
-                SettingListItem(
-                    title = "补录打卡",
-                    subtitle = "补录遗漏的打卡记录",
-                    icon = Icons.Default.AddTask,
-                    onClick = { showMakeUpCheckIn = true }
-                )
-            }
+        SettingsCard {
+            SettingListItem(
+                title = "管理打卡项目",
+                subtitle = "增加、删除或修改图标颜色",
+                icon = Icons.Default.EditCalendar,
+                onClick = { showManageHabits = true }
+            )
+            SettingsDivider()
+            SettingListItem(
+                title = "补录打卡",
+                subtitle = "补录遗漏的打卡记录",
+                icon = Icons.Default.AddTask,
+                onClick = { showMakeUpCheckIn = true }
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // 1. 个性化设置
+        // 个性化
         SettingsSectionTitle("个性化")
-        ElevatedCard(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                SettingListItem(
-                    title = "主题颜色",
-                    subtitle = "默认",
-                    icon = Icons.Default.Palette
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
-                SettingListItem(
-                    title = "字体设置",
-                    subtitle = "标准",
-                    icon = Icons.Default.TextFields
-                )
-            }
+        SettingsCard {
+            SettingListItem(
+                title = "主题颜色",
+                subtitle = "默认",
+                icon = Icons.Default.Palette
+            )
+            SettingsDivider()
+            SettingListItem(
+                title = "字体设置",
+                subtitle = "标准",
+                icon = Icons.Default.TextFields
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // 2. 提醒与通知
+        // 通知
         SettingsSectionTitle("通知")
-        ElevatedCard(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                var reminderEnabled by remember { mutableStateOf(true) }
-                SettingSwitchItem(
-                    title = "每日提醒",
-                    subtitle = "20:00",
-                    icon = Icons.Default.Notifications,
-                    checked = reminderEnabled,
-                    onCheckedChange = { reminderEnabled = it }
-                )
-            }
+        SettingsCard {
+            var reminderEnabled by remember { mutableStateOf(true) }
+            SettingSwitchItem(
+                title = "每日提醒",
+                subtitle = "20:00",
+                icon = Icons.Default.Notifications,
+                checked = reminderEnabled,
+                onCheckedChange = { reminderEnabled = it }
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // 3. 数据与安全
+        // 数据
         SettingsSectionTitle("数据")
-        ElevatedCard(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                SettingListItem(
-                    title = "数据备份",
-                    subtitle = "未开启",
-                    icon = Icons.Default.CloudUpload
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
-                SettingListItem(
-                    title = "清除缓存",
-                    icon = Icons.Default.DeleteSweep
-                )
-            }
+        SettingsCard {
+            SettingListItem(
+                title = "数据备份",
+                subtitle = "未开启",
+                icon = Icons.Default.CloudUpload
+            )
+            SettingsDivider()
+            SettingListItem(
+                title = "清除缓存",
+                icon = Icons.Default.DeleteSweep
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // 4. 关于
+        // 关于
         SettingsSectionTitle("关于")
-        ElevatedCard(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                SettingListItem(
-                    title = "版本信息",
-                    subtitle = "v1.0.0",
-                    icon = Icons.Default.Info
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
-                SettingListItem(
-                    title = "反馈问题",
-                    icon = Icons.Default.Feedback
-                )
-            }
+        SettingsCard {
+            SettingListItem(
+                title = "版本信息",
+                subtitle = "v1.0.0",
+                icon = Icons.Default.Info
+            )
+            SettingsDivider()
+            SettingListItem(
+                title = "反馈问题",
+                icon = Icons.Default.Feedback
+            )
         }
 
-        Spacer(modifier = Modifier.height(112.dp)) // 增加高度避让
+        Spacer(modifier = Modifier.height(112.dp))
     }
 
     if (showManageHabits) {
@@ -190,6 +181,27 @@ fun SettingsScreen() {
     }
 }
 
+@Composable
+fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    ElevatedCard(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
 @Preview(showBackground = true)
 @Composable
 fun ManageHabitsDialogPreview() {
@@ -198,21 +210,65 @@ fun ManageHabitsDialogPreview() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManageHabitsDialog(onDismiss: () -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("管理项目", "新增项目")
 
-    // 新增项目的状态
-    var newName by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableStateOf(COMMON_COLORS.first()) }
-    var selectedIcon by remember { mutableStateOf(COMMON_ICONS.first()) }
+    // 表单状态 —— "新增项目"与"编辑项目"共用同一套字段，便于复用 HabitConfigForm
+    var editingHabitId by remember { mutableStateOf<String?>(null) } // 非 null 表示正在编辑该项目
+    var formName by remember { mutableStateOf("") }
+    var formColor by remember { mutableStateOf(COMMON_COLORS.first()) }
+    var formIcon by remember { mutableStateOf(COMMON_ICONS.first()) }
+    var formCheckInType by remember { mutableStateOf(CheckInType.SINGLE) }
+    var formDailyTargetCount by remember { mutableStateOf("3") }
+    var formDefaultDurationMinutes by remember { mutableStateOf("60") }
+    var formDailyTargetMinutes by remember { mutableStateOf("120") }
+    var formAllowManualDurationEdit by remember { mutableStateOf(true) }
+
+    // 进入新增模式：重置表单为默认值
+    fun enterNewMode() {
+        editingHabitId = null
+        formName = ""
+        formColor = COMMON_COLORS.first()
+        formIcon = COMMON_ICONS.first()
+        formCheckInType = CheckInType.SINGLE
+        formDailyTargetCount = "3"
+        formDefaultDurationMinutes = "60"
+        formDailyTargetMinutes = "120"
+        formAllowManualDurationEdit = true
+    }
+
+    // 进入编辑模式：用已有项目的值预填表单（例如"学习"项目会加载 DURATION 配置）
+    fun enterEditMode(habit: HabitType) {
+        editingHabitId = habit.id
+        formName = habit.name
+        formColor = habit.color
+        formIcon = habit.icon
+        formCheckInType = habit.config.type
+        formDailyTargetCount = habit.config.dailyTargetCount.toString()
+        formDefaultDurationMinutes = habit.config.defaultDurationMinutes.toString()
+        formDailyTargetMinutes = habit.config.dailyTargetMinutes.toString()
+        formAllowManualDurationEdit = habit.config.allowManualDurationEdit
+    }
+
+    // 根据当前表单状态构建配置对象
+    fun buildConfig(): HabitTypeConfig = HabitTypeConfig(
+        type = formCheckInType,
+        dailyTargetCount = formDailyTargetCount.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+        defaultDurationMinutes = formDefaultDurationMinutes.toIntOrNull()?.coerceAtLeast(1) ?: 60,
+        dailyTargetMinutes = formDailyTargetMinutes.toIntOrNull()?.coerceAtLeast(1) ?: 120,
+        allowManualDurationEdit = formAllowManualDurationEdit
+    )
+
+    val isEditing = editingHabitId != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("打卡项目管理")
+                Text(if (isEditing && selectedTab == 0) "编辑打卡项目" else "打卡项目管理")
                 TabRow(
                     selectedTabIndex = selectedTab,
                     containerColor = Color.Transparent,
@@ -229,7 +285,13 @@ fun ManageHabitsDialog(onDismiss: () -> Unit) {
                     tabs.forEachIndexed { index, title ->
                         Tab(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index },
+                            onClick = {
+                                selectedTab = index
+                                // 切换到"新增项目"时重置表单为默认值
+                                if (index == 1) enterNewMode()
+                                // 切换到"管理项目"时退出编辑模式，回到列表
+                                if (index == 0) editingHabitId = null
+                            },
                             text = { Text(title) }
                         )
                     }
@@ -240,136 +302,336 @@ fun ManageHabitsDialog(onDismiss: () -> Unit) {
             Column(modifier = Modifier.fillMaxWidth().height(400.dp)) {
                 when (selectedTab) {
                     0 -> {
-                        // 管理现有项目
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .border(
-                                    width = 1.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                        ) {
-                            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                                MOCK_HABITS.forEach { habit ->
-                                    ListItem(
-                                        headlineContent = { Text(habit.name) },
-                                        leadingContent = {
-                                            Icon(habit.icon, contentDescription = null, tint = habit.color)
-                                        },
-                                        trailingContent = {
-                                            IconButton(onClick = { MOCK_HABITS.remove(habit) }) {
-                                                Icon(
-                                                    Icons.Default.Delete,
-                                                    contentDescription = "删除",
-                                                    tint = MaterialTheme.colorScheme.error
-                                                )
-                                            }
-                                        },
-                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        if (isEditing) {
+                            // 编辑模式：显示预填好已有值的配置表单（支持修改打卡类型）
+                            HabitConfigForm(
+                                name = formName,
+                                onNameChange = { formName = it },
+                                selectedColor = formColor,
+                                onColorChange = { formColor = it },
+                                selectedIcon = formIcon,
+                                onIconChange = { formIcon = it },
+                                checkInType = formCheckInType,
+                                onCheckInTypeChange = { formCheckInType = it },
+                                dailyTargetCount = formDailyTargetCount,
+                                onDailyTargetCountChange = { formDailyTargetCount = it },
+                                defaultDurationMinutes = formDefaultDurationMinutes,
+                                onDefaultDurationMinutesChange = { formDefaultDurationMinutes = it },
+                                dailyTargetMinutes = formDailyTargetMinutes,
+                                onDailyTargetMinutesChange = { formDailyTargetMinutes = it },
+                                allowManualDurationEdit = formAllowManualDurationEdit,
+                                onAllowManualDurationEditChange = { formAllowManualDurationEdit = it }
+                            )
+                        } else {
+                            // 列表模式：展示所有项目，每项可编辑或删除
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(16.dp)
                                     )
-                                    if (MOCK_HABITS.last() != habit) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = 16.dp),
-                                            thickness = 0.5.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                            ) {
+                                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                                    MOCK_HABITS.forEach { habit ->
+                                        ListItem(
+                                            headlineContent = { Text(habit.name) },
+                                            supportingContent = {
+                                                Text(
+                                                    habit.config.type.displayName,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            },
+                                            leadingContent = {
+                                                Icon(habit.icon, contentDescription = null, tint = habit.color)
+                                            },
+                                            trailingContent = {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    IconButton(onClick = { enterEditMode(habit) }) {
+                                                        Icon(
+                                                            Icons.Default.Edit,
+                                                            contentDescription = "编辑",
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                    IconButton(onClick = { MOCK_HABITS.remove(habit) }) {
+                                                        Icon(
+                                                            Icons.Default.Delete,
+                                                            contentDescription = "删除",
+                                                            tint = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                                         )
+                                        if (MOCK_HABITS.last() != habit) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                thickness = 0.5.dp,
+                                                color = MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     1 -> {
-                        // 新增打卡项目
-                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                            OutlinedTextField(
-                                value = newName,
-                                onValueChange = { newName = it },
-                                label = { Text("项目名称") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Text("选择颜色", style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.height(8.dp))
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(40.dp),
-                                modifier = Modifier.height(100.dp)
-                            ) {
-                                items(COMMON_COLORS) { color ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .padding(4.dp)
-                                            .clip(CircleShape)
-                                            .background(color)
-                                            .border(
-                                                width = if (selectedColor == color) 2.dp else 0.dp,
-                                                color = if (selectedColor == color) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                                shape = CircleShape
-                                            )
-                                            .clickable { selectedColor = color }
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(16.dp))
-                            Text("选择图标", style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.height(8.dp))
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(40.dp),
-                                modifier = Modifier.height(100.dp)
-                            ) {
-                                items(COMMON_ICONS) { icon ->
-                                    IconButton(
-                                        onClick = { selectedIcon = icon },
-                                        modifier = Modifier
-                                            .background(
-                                                if (selectedIcon == icon) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                                                CircleShape
-                                            )
-                                    ) {
-                                        Icon(icon, contentDescription = null, tint = selectedColor)
-                                    }
-                                }
-                            }
-                        }
+                        // 新增模式：显示空表单，含打卡类型选择与差异化配置
+                        HabitConfigForm(
+                            name = formName,
+                            onNameChange = { formName = it },
+                            selectedColor = formColor,
+                            onColorChange = { formColor = it },
+                            selectedIcon = formIcon,
+                            onIconChange = { formIcon = it },
+                            checkInType = formCheckInType,
+                            onCheckInTypeChange = { formCheckInType = it },
+                            dailyTargetCount = formDailyTargetCount,
+                            onDailyTargetCountChange = { formDailyTargetCount = it },
+                            defaultDurationMinutes = formDefaultDurationMinutes,
+                            onDefaultDurationMinutesChange = { formDefaultDurationMinutes = it },
+                            dailyTargetMinutes = formDailyTargetMinutes,
+                            onDailyTargetMinutesChange = { formDailyTargetMinutes = it },
+                            allowManualDurationEdit = formAllowManualDurationEdit,
+                            onAllowManualDurationEditChange = { formAllowManualDurationEdit = it }
+                        )
                     }
                 }
             }
         },
         confirmButton = {
-            if (selectedTab == 1) {
-                Button(
-                    onClick = {
-                        if (newName.isNotBlank()) {
-                            MOCK_HABITS.add(
-                                HabitType(
-                                    id = (MOCK_HABITS.size + 1).toString(),
-                                    name = newName,
-                                    color = selectedColor,
-                                    icon = selectedIcon
-                                )
-                            )
-                            newName = "" // 重置
-                            selectedTab = 0 // 返回管理页
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("添加")
+            when {
+                // 编辑模式（管理 Tab 下）：保存修改到对应项目
+                selectedTab == 0 && isEditing -> {
+                    Button(
+                        onClick = {
+                            val targetId = editingHabitId
+                            if (targetId != null && formName.isNotBlank()) {
+                                /*
+                                 * 历史数据兼容迁移策略（打卡类型变更时，不在保存时做物理迁移，
+                                 * 由读取端按以下规则兼容展示）：
+                                 * - SINGLE -> MULTIPLE：历史记录保持不变，每条记录计为 1 次
+                                 * - SINGLE / MULTIPLE -> DURATION：历史记录的 durationMinutes 为 null，显示时按 0 处理
+                                 * - DURATION -> SINGLE / MULTIPLE：历史 duration 数据保留但不展示
+                                 */
+                                val index = MOCK_HABITS.indexOfFirst { it.id == targetId }
+                                if (index >= 0) {
+                                    val original = MOCK_HABITS[index]
+                                    MOCK_HABITS[index] = original.copy(
+                                        name = formName,
+                                        color = formColor,
+                                        icon = formIcon,
+                                        config = buildConfig()
+                                    )
+                                }
+                                editingHabitId = null // 保存后退出编辑模式，返回列表
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("保存")
+                    }
                 }
-            } else {
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                // 新增模式：创建并添加新项目（含 config）
+                selectedTab == 1 -> {
+                    Button(
+                        onClick = {
+                            if (formName.isNotBlank()) {
+                                val newId = ((MOCK_HABITS.maxOfOrNull { it.id.toIntOrNull() ?: 0 } ?: 0) + 1).toString()
+                                MOCK_HABITS.add(
+                                    HabitType(
+                                        id = newId,
+                                        name = formName,
+                                        color = formColor,
+                                        icon = formIcon,
+                                        config = buildConfig()
+                                    )
+                                )
+                                enterNewMode()
+                                selectedTab = 0
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("添加")
+                    }
+                }
+                // 管理列表模式：关闭对话框
+                else -> {
+                    TextButton(onClick = onDismiss) { Text("关闭") }
+                }
             }
         },
         dismissButton = {
-            if (selectedTab == 1) {
-                TextButton(onClick = { selectedTab = 0 }) { Text("取消") }
+            when {
+                // 编辑模式：取消编辑，返回列表（不切换 Tab）
+                selectedTab == 0 && isEditing -> {
+                    TextButton(onClick = { editingHabitId = null }) { Text("取消") }
+                }
+                // 新增模式：取消新增，切回管理 Tab
+                selectedTab == 1 -> {
+                    TextButton(onClick = { selectedTab = 0; editingHabitId = null }) { Text("取消") }
+                }
             }
         }
     )
+}
+
+/**
+ * 打卡项目配置表单：新增项目与编辑项目共用。
+ * 包含名称、颜色、图标，以及打卡类型选择与类型相关差异化配置。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HabitConfigForm(
+    name: String,
+    onNameChange: (String) -> Unit,
+    selectedColor: Color,
+    onColorChange: (Color) -> Unit,
+    selectedIcon: ImageVector,
+    onIconChange: (ImageVector) -> Unit,
+    checkInType: CheckInType,
+    onCheckInTypeChange: (CheckInType) -> Unit,
+    dailyTargetCount: String,
+    onDailyTargetCountChange: (String) -> Unit,
+    defaultDurationMinutes: String,
+    onDefaultDurationMinutesChange: (String) -> Unit,
+    dailyTargetMinutes: String,
+    onDailyTargetMinutesChange: (String) -> Unit,
+    allowManualDurationEdit: Boolean,
+    onAllowManualDurationEditChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.verticalScroll(rememberScrollState())) {
+        // 项目名称
+        OutlinedTextField(
+            value = name,
+            onValueChange = onNameChange,
+            label = { Text("项目名称") },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            singleLine = true
+        )
+        Spacer(Modifier.height(16.dp))
+
+        // 选择颜色
+        Text("选择颜色", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(8.dp))
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(40.dp),
+            modifier = Modifier.height(100.dp)
+        ) {
+            items(COMMON_COLORS) { color ->
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .padding(4.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(
+                            width = if (selectedColor == color) 2.dp else 0.dp,
+                            color = if (selectedColor == color) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            shape = CircleShape
+                        )
+                        .clickable { onColorChange(color) }
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // 选择图标
+        Text("选择图标", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(8.dp))
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(40.dp),
+            modifier = Modifier.height(100.dp)
+        ) {
+            items(COMMON_ICONS) { icon ->
+                IconButton(
+                    onClick = { onIconChange(icon) },
+                    modifier = Modifier
+                        .background(
+                            if (selectedIcon == icon) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            CircleShape
+                        )
+                ) {
+                    Icon(icon, contentDescription = null, tint = selectedColor)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // 打卡类型选择：单日单次 / 单日多次 / 时长记录
+        Text("打卡类型", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(8.dp))
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            CheckInType.entries.forEachIndexed { index, type ->
+                SegmentedButton(
+                    selected = checkInType == type,
+                    onClick = { onCheckInTypeChange(type) },
+                    shape = SegmentedButtonDefaults.itemShape(index, CheckInType.entries.size)
+                ) {
+                    Text(type.displayName)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // 根据选中类型显示差异化配置
+        when (checkInType) {
+            CheckInType.MULTIPLE -> {
+                // 单日多次：每日目标次数
+                OutlinedTextField(
+                    value = dailyTargetCount,
+                    onValueChange = { onDailyTargetCountChange(it.filter { ch -> ch.isDigit() }) },
+                    label = { Text("每日目标次数") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+            }
+            CheckInType.DURATION -> {
+                // 时长记录：默认单次时长、每日目标总时长、允许手动修改时长
+                OutlinedTextField(
+                    value = defaultDurationMinutes,
+                    onValueChange = { onDefaultDurationMinutesChange(it.filter { ch -> ch.isDigit() }) },
+                    label = { Text("默认单次时长（分钟）") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = dailyTargetMinutes,
+                    onValueChange = { onDailyTargetMinutesChange(it.filter { ch -> ch.isDigit() }) },
+                    label = { Text("每日目标总时长（分钟）") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+                ListItem(
+                    headlineContent = { Text("允许手动修改时长") },
+                    trailingContent = {
+                        Switch(
+                            checked = allowManualDurationEdit,
+                            onCheckedChange = onAllowManualDurationEditChange
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+            }
+            CheckInType.SINGLE -> {
+                // 单日单次：无额外配置
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -407,7 +669,7 @@ fun MakeUpCheckInDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 Text("选择时间", style = MaterialTheme.typography.labelLarge)
                 OutlinedCard(
-                    onClick = { showDatePicker = true },//弹出DatePicker
+                    onClick = { showDatePicker = true },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 ) {
                     Row(
@@ -454,7 +716,7 @@ fun MakeUpCheckInDialog(onDismiss: () -> Unit) {
                             .atZone(java.time.ZoneId.systemDefault())
                             .toLocalDate()
                         showDatePicker = false
-                        showTimePicker = true // 选择完日期后弹出时间选择
+                        showTimePicker = true
                     }
                 }) { Text("下一步") }
             }
@@ -462,7 +724,7 @@ fun MakeUpCheckInDialog(onDismiss: () -> Unit) {
             DatePicker(state = datePickerState)
         }
     }
-    //时间选择器Time Picker
+
     if (showTimePicker) {
         val timePickerState = rememberTimePickerState(
             initialHour = selectedTime.hour,
@@ -489,7 +751,6 @@ fun MakeUpCheckInDialog(onDismiss: () -> Unit) {
 
 /**
  * 补卡逻辑处理函数
- * // TODO: 这个方法以后可能会被改到其他地方被调用，目前暂时加在设置界面里面
  */
 suspend fun makeUpCheckIn(context: android.content.Context, habit: HabitType, dateTime: LocalDateTime) {
     try {
@@ -541,12 +802,19 @@ fun SettingListItem(
             { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         },
         leadingContent = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         },
         trailingContent = {
             Icon(
@@ -575,12 +843,19 @@ fun SettingSwitchItem(
             { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         },
         leadingContent = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         },
         trailingContent = {
             Switch(
@@ -591,4 +866,3 @@ fun SettingSwitchItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
 }
-

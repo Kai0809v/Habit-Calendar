@@ -68,7 +68,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     CheckInRecord(
                         id = entity.id.toString(),
                         dateTime = entity.checkInTime,
-                        habitId = entity.habitId
+                        habitId = entity.habitId,
+                        durationMinutes = entity.durationMinutes
                     )
                 }
             }
@@ -79,15 +80,27 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             )
     }
 
-    // 核心功能：添加打卡记录
-    fun addCheckIn(habit: HabitType) {
+    // 核心功能：添加打卡记录（支持时长类型）
+    fun addCheckIn(habit: HabitType, durationMinutes: Int? = null) {
         viewModelScope.launch {
+            val actualDuration = if (habit.isDurationType) {
+                durationMinutes ?: habit.config.defaultDurationMinutes
+            } else null
+
             val newRecord = RecordEntity(
                 habitId = habit.id,
-                checkInTime = LocalDateTime.now()
+                checkInTime = LocalDateTime.now(),
+                durationMinutes = actualDuration
             )
             repository.insert(newRecord)
-            println("DB: 已保存 ${habit.name} at ${newRecord.checkInTime}")
+            println("DB: 已保存 ${habit.name} at ${newRecord.checkInTime} duration=${actualDuration}")
+        }
+    }
+
+    // 修改某条记录的时长（时长类打卡用）
+    fun updateRecordDuration(recordId: Long, durationMinutes: Int) {
+        viewModelScope.launch {
+            repository.updateDuration(recordId, durationMinutes)
         }
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.minDimension
 import androidx.compose.ui.graphics.Color
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import kai.dreamct.habitcalendar.models.CalendarDisplayMode
 import kai.dreamct.habitcalendar.models.CheckInRecord
 import kai.dreamct.habitcalendar.models.HabitType
 import java.time.LocalDate
@@ -35,13 +38,16 @@ fun CalendarView(
     records: List<CheckInRecord>,
     habits: List<HabitType>,
     progressProvider: () -> Float,
+    displayMode: CalendarDisplayMode = CalendarDisplayMode.DOTS,
     onDateClick: (LocalDate) -> Unit,
 ) {
     val recordsMap = remember(records) {
         records.groupBy { it.dateTime.toLocalDate() }
     }
-    val habitColorMap = remember(habits) {
-        habits.associate { it.id to it.color }
+    // 用 toList() 作为 key：MOCK_HABITS 是 mutableStateListOf，引用不变但内容会变
+    val habitsSnapshot = habits.toList()
+    val habitColorMap = remember(habitsSnapshot) {
+        habitsSnapshot.associate { it.id to it.color }
     }
 
     val daysInMonth = currentMonth.lengthOfMonth()
@@ -144,7 +150,8 @@ fun CalendarView(
                                     CalendarDayCell(
                                         day = day,
                                         isToday = date == today,
-                                        recordColors = colors
+                                        recordColors = colors,
+                                        displayMode = displayMode
                                     ) { onDateClick(date) }
                                 }
                             }
@@ -158,6 +165,83 @@ fun CalendarView(
 
 @Composable
 fun CalendarDayCell(
+    day: Int,
+    isToday: Boolean,
+    recordColors: List<Color>,
+    displayMode: CalendarDisplayMode = CalendarDisplayMode.DOTS,
+    onClick: () -> Unit
+) {
+    when (displayMode) {
+        CalendarDisplayMode.DOTS -> CalendarDayCellDots(
+            day = day,
+            isToday = isToday,
+            recordColors = recordColors,
+            onClick = onClick
+        )
+        CalendarDisplayMode.PIE -> CalendarDayCellPie(
+            day = day,
+            isToday = isToday,
+            recordColors = recordColors,
+            onClick = onClick
+        )
+    }
+}
+
+@Composable
+private fun CalendarDayCellDots(
+    day: Int,
+    isToday: Boolean,
+    recordColors: List<Color>,
+    onClick: () -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val hasRecords = recordColors.isNotEmpty()
+
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .clickable { onClick() }
+            .drawBehind {
+                // 今天：实心主色圆底，白色数字
+                if (isToday) {
+                    drawCircle(color = primaryColor)
+                }
+
+                // 打卡记录用小圆点展示，避免色块与今日选中态冲突
+                if (hasRecords) {
+                    val dotRadius = 2.2.dp.toPx()
+                    val dotSpacing = 5.2.dp.toPx()
+                    val maxVisibleDots = 3
+                    val visibleColors = recordColors.take(maxVisibleDots)
+                    val totalWidth = visibleColors.size * dotSpacing - (dotSpacing - dotRadius * 2)
+                    var startX = center.x - totalWidth / 2 + dotRadius
+                    val dotY = center.y + 10.5.dp.toPx()
+
+                    visibleColors.forEach { color ->
+                        drawCircle(
+                            color = color,
+                            radius = dotRadius,
+                            center = Offset(startX, dotY)
+                        )
+                        startX += dotSpacing
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = day.toString(),
+            color = if (isToday) Color.White else onSurface,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun CalendarDayCellPie(
     day: Int,
     isToday: Boolean,
     recordColors: List<Color>,
@@ -190,8 +274,8 @@ fun CalendarDayCell(
                             startAngle = i * sweep - 90f,
                             sweepAngle = sweep,
                             useCenter = true,
-                            topLeft = androidx.compose.ui.geometry.Offset(center.x - r, center.y - r),
-                            size = androidx.compose.ui.geometry.Size(r * 2, r * 2)
+                            topLeft = Offset(center.x - r, center.y - r),
+                            size = Size(r * 2, r * 2)
                         )
                     }
                 }

@@ -66,11 +66,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kai.dreamct.habitcalendar.models.CalendarDisplayMode
 import kai.dreamct.habitcalendar.models.CheckInRecord
 import kai.dreamct.habitcalendar.models.CheckInType
 import kai.dreamct.habitcalendar.models.HabitType
@@ -89,6 +93,7 @@ fun HomeScreen(
     val uiRecords by viewModel.uiRecords.collectAsState()
     val currentMonth by viewModel.currentMonth.collectAsState()
     val isCalendarExpanded by viewModel.isCalendarExpanded.collectAsState()
+    val calendarDisplayMode by viewModel.calendarDisplayMode.collectAsState()
     val sheetState = rememberModalBottomSheetState()
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
 
@@ -119,13 +124,9 @@ fun HomeScreen(
                 .verticalScroll(scrollState)
                 .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = 20.dp)
-                .padding(top = 24.dp, bottom = 200.dp)
-                .animateContentSize(
-                    animationSpec = spring(
-                        stiffness = Spring.StiffnessMedium,
-                        dampingRatio = Spring.DampingRatioMediumBouncy
-                    )
-                ),
+                .padding(top = 24.dp)
+                // 底部留足空间：底部导航栏(64dp+24dp) + 打卡卡片区(142dp) + 间距
+                .padding(bottom = 280.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // 1. 顶部合并卡片（日期 + 每日一言）
@@ -138,6 +139,7 @@ fun HomeScreen(
                 expansionProgress = expansionProgress,
                 records = uiRecords,
                 habits = MOCK_HABITS,
+                displayMode = calendarDisplayMode,
                 showJumpButton = !isShowingTodayMonth,
                 onPreviousMonth = { viewModel.onPreviousMonth() },
                 onNextMonth = { viewModel.onNextMonth() },
@@ -205,80 +207,83 @@ fun HomeTopCard(today: LocalDate) {
         else -> "周日"
     }
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .naturalShadow(elevation = 8.dp, shape = RoundedCornerShape(28.dp)),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // 日期 + 问候：拉大对比，日期作为页面主标题
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom
         ) {
-            // 日期 + 问候
+            Text(
+                text = "${today.monthValue}月${today.dayOfMonth}日",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                letterSpacing = (-0.5).sp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "$weekDay · $greeting",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 每日一言：独立卡片，柔和渐变背景，避免卡片嵌套
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+                        )
+                    )
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${today.monthValue}月${today.dayOfMonth}日",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "$weekDay · $greeting",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 每日一言
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "✦",
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "每日一言",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "勉力躬行，力求上乘",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Text(
+                        text = "✦",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "每日一言",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "勉力躬行，力求上乘",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -300,21 +305,22 @@ fun TodayHabitsSection(
         ) {
             Text(
                 text = "今日习惯",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = "点击快速打卡",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                fontWeight = FontWeight.Medium
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(habits, key = { it.id }) { habit ->
                 // 今日该习惯的打卡次数（SINGLE / MULTIPLE 用）
@@ -347,7 +353,6 @@ fun HabitQuickCard(
     onClick: () -> Unit
 ) {
     val config = habit.config
-    // 统一用进度比例（0~1）和目标值来描述打卡状态
     val progress: Float
     val progressText: String
     val canCheckIn: Boolean
@@ -374,51 +379,74 @@ fun HabitQuickCard(
     }
 
     val isCompleted = progress >= 1f
-    // 完成色和未完成色
-    val completedColor = MaterialTheme.colorScheme.secondaryContainer
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val contentColor = if (isCompleted) MaterialTheme.colorScheme.onSecondaryContainer
-                       else MaterialTheme.colorScheme.onSurface
-    val iconColor = if (isCompleted) MaterialTheme.colorScheme.secondary else habit.color
+    val ringColor = if (isCompleted) MaterialTheme.colorScheme.secondary else habit.color
+    val cardBackground = if (isCompleted) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val contentColor = if (isCompleted) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
 
     Card(
         modifier = Modifier
-            .width(100.dp)
-            .height(142.dp)
+            .width(108.dp)
+            .height(150.dp)
             .clickable(enabled = canCheckIn, onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isCompleted) 0.dp else 2.dp)
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBackground),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isCompleted) 0.dp else 1.dp)
     ) {
-        Box(
+        val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .drawBehind {
-                    // 底色
-                    drawRect(color = surfaceColor)
-                    // 从下往上按进度填充完成色
-                    if (progress > 0f) {
-                        val fillHeight = size.height * progress
-                        drawRect(
-                            color = completedColor,
-                            topLeft = Offset(0f, size.height - fillHeight),
-                            size = Size(size.width, fillHeight)
-                        )
-                    }
-                }
-                .padding(14.dp),
-            contentAlignment = Alignment.Center
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            // 图标 + 环形进度
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .drawBehind {
+                        val strokeWidth = 3.5.dp.toPx()
+                        val ringRadius = (size.minDimension - strokeWidth) / 2
+
+                        // 背景环
+                        drawCircle(
+                            color = trackColor,
+                            radius = ringRadius,
+                            style = Stroke(width = strokeWidth)
+                        )
+
+                        // 进度环
+                        if (progress > 0f) {
+                            drawArc(
+                                color = ringColor,
+                                startAngle = -90f,
+                                sweepAngle = progress * 360f,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth),
+                                topLeft = Offset(
+                                    (size.width - ringRadius * 2) / 2,
+                                    (size.height - ringRadius * 2) / 2
+                                ),
+                                size = Size(ringRadius * 2, ringRadius * 2)
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .background(
-                            if (isCompleted) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
-                            else habit.color.copy(alpha = 0.12f),
+                            ringColor.copy(alpha = 0.12f),
                             CircleShape
                         ),
                     contentAlignment = Alignment.Center
@@ -426,28 +454,29 @@ fun HabitQuickCard(
                     Icon(
                         imageVector = if (isCompleted) Icons.Default.Check else habit.icon,
                         contentDescription = habit.name,
-                        tint = iconColor,
+                        tint = ringColor,
                         modifier = Modifier.size(24.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = habit.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = progressText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isCompleted) MaterialTheme.colorScheme.secondary
-                           else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = habit.name,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = progressText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isCompleted) MaterialTheme.colorScheme.secondary
+                       else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }
@@ -771,6 +800,7 @@ fun CalendarCard(
     expansionProgress: Float,
     records: List<CheckInRecord>,
     habits: List<HabitType>,
+    displayMode: CalendarDisplayMode,
     showJumpButton: Boolean,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -791,7 +821,7 @@ fun CalendarCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .naturalShadow(elevation = 6.dp, shape = cardShape, alpha = 0.08f),
+            .naturalShadow(elevation = 4.dp, shape = cardShape, alpha = 0.07f),
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -821,6 +851,7 @@ fun CalendarCard(
                     records = records,
                     habits = habits,
                     progressProvider = { expansionProgress },
+                    displayMode = displayMode,
                     onDateClick = onDateClick
                 )
 

@@ -257,6 +257,7 @@ val unspecified_scheme = ColorFamily(
 @Composable
 fun MyAppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    appTheme: AppTheme = AppTheme.SOFT_FOCUS,
     // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,
     content: @Composable() () -> Unit
@@ -267,8 +268,7 @@ fun MyAppTheme(
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
-        darkTheme -> darkScheme
-        else -> lightScheme
+        else -> appTheme.colorScheme(darkTheme)
     }
 
     MaterialTheme(

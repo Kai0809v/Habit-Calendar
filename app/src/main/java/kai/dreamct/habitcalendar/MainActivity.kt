@@ -1,4 +1,4 @@
-package kai.dreamct.habitcalendar
+﻿package kai.dreamct.habitcalendar
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -25,15 +25,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kai.dreamct.habitcalendar.ui.screens.home.HomeScreen
+import kai.dreamct.habitcalendar.ui.screens.home.HomeViewModel
 import kai.dreamct.habitcalendar.ui.screens.settings.SettingsScreen
 import kai.dreamct.habitcalendar.ui.screens.stats.StatsScreen
-import androidx.lifecycle.viewmodel.compose.viewModel
-import kai.dreamct.habitcalendar.ui.screens.home.HomeViewModel
+import kai.dreamct.habitcalendar.ui.theme.AppTheme
 import kai.dreamct.habitcalendar.ui.theme.MyAppTheme
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
 
@@ -41,9 +42,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        val config = Config.getInstance(this)
+
         setContent {
+            val appTheme by config.appTheme.collectAsState()
+
             MyAppTheme(
-                dynamicColor = false
+                dynamicColor = false,
+                appTheme = appTheme
             ) {
                 HabitCalendarApp()
             }
@@ -189,7 +196,7 @@ fun FloatingWheelFab(
         if (isWheelVisible || wheelScale > 0.1f) {
             WheelPicker(
                 habits = MOCK_HABITS,
-                touchPosition = touchOffset,
+                touchPosition = touchPosition,
                 modifier = Modifier.scale(wheelScale)
             )
         }

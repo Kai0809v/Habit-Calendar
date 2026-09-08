@@ -3,11 +3,17 @@ package kai.dreamct.habitcalendar.ui.screens.home
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kai.dreamct.habitcalendar.Config
 import kai.dreamct.habitcalendar.data.local.AppDatabase
 import kai.dreamct.habitcalendar.data.local.entity.RecordEntity
 import kai.dreamct.habitcalendar.data.repository.HabitRepository
+import kai.dreamct.habitcalendar.models.CalendarDisplayMode
 import kai.dreamct.habitcalendar.models.CheckInRecord
+import kai.dreamct.habitcalendar.models.DEFAULT_HABITS
 import kai.dreamct.habitcalendar.models.HabitType
+import kai.dreamct.habitcalendar.models.MOCK_HABITS
+import kai.dreamct.habitcalendar.models.toEntity
+import kai.dreamct.habitcalendar.models.toHabitType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +30,7 @@ import java.time.YearMonth
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: HabitRepository
+    private val config: Config = Config.getInstance(application)
 
     // UI 状态：不再直接暴露数据库实体 (RecordEntity)，而是暴露 UI 模型 (CheckInRecord)
     // 这样做的好处是 UI 层不需要关心数据库的结构，也不需要进行数据转换
@@ -37,8 +44,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _isCalendarExpanded = MutableStateFlow(false)
     val isCalendarExpanded = _isCalendarExpanded.asStateFlow()
 
+    /** 日历显示模式：启动时从设置中读取，后续变更会同步到 UI */
+    val calendarDisplayMode = config.calendarDisplayMode
+
     fun setCalendarExpanded(expanded: Boolean) {
         _isCalendarExpanded.value = expanded
+    }
+
+    /** 更新日历显示模式 */
+    fun setCalendarDisplayMode(mode: CalendarDisplayMode) {
+        config.setCalendarDisplayMode(mode)
     }
 
     /** 切换到上个月 */
@@ -58,8 +73,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
 
     init {
-        val recordDao = AppDatabase.getDatabase(application).recordDao()
-        repository = HabitRepository(recordDao)
+        val db = AppDatabase.getDatabase(application)
+        val recordDao = db.recordDao()
+        val habitDao = db.habitDao()
+        repository = HabitRepository(recordDao, habitDao)
+
+        // 从数据库加载习惯配置到 MOCK_HABITS；首次启动时写入种子数据
+        viewModelScope.launch {
+            val entities = repository.getAllHabitsOnce()
+            if (entities.isEmpty()) {
+                // 首次启动：将默认习惯写入数据库
+                DEFAULT_HABITS.forEachIndexed { index, habit ->
+                    repository.upsertHabit(habit.toEntity(index))
+                }
+                MOCK_HABITS.clear()
+                MOCK_HABITS.addAll(DEFAULT_HABITS)
+            } else {
+                MOCK_HABITS.clear()
+                MOCK_HABITS.addAll(entities.map { it.toHabitType() })
+            }
+        }
 
         // 在这里进行数据转换：Flow<List<RecordEntity>> -> Flow<List<CheckInRecord>>
         uiRecords = repository.allRecords
@@ -101,6 +134,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun updateRecordDuration(recordId: Long, durationMinutes: Int) {
         viewModelScope.launch {
             repository.updateDuration(recordId, durationMinutes)
+        }
+    }
+
+    // 保存习惯配置变更到数据库并同步 MOCK_HABITS
+    fun saveHabit(habit: HabitType) {
+        viewModelScope.launch {
+            val sortOrder = MOCK_HABITS.indexOfFirst { it.id == habit.id }.coerceAtLeast(0)
+            repository.upsertHabit(habit.toEntity(sortOrder))
+            val index = MOCK_HABITS.indexOfFirst { it.id == habit.id }
+            if (index >= 0) {
+                MOCK_HABITS[index] = habit
+            } else {
+                MOCK_HABITS.add(habit)
+            }
+        }
+    }
+
+    // 删除习惯（同时从数据库和 MOCK_HABITS 移除）
+    fun deleteHabit(habitId: String) {
+        viewModelScope.launch {
+            repository.deleteHabit(habitId)
+            MOCK_HABITS.removeAll { it.id == habitId }
         }
     }
 }

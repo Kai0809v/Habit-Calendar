@@ -37,8 +37,10 @@ data class HabitStatData(
 )
 
 class StatsViewModel(application: Application) : AndroidViewModel(application) {
+    private val db = AppDatabase.getDatabase(application)
     private val repository: HabitRepository = HabitRepository(
-        AppDatabase.getDatabase(application).recordDao()
+        db.recordDao(),
+        db.habitDao()
     )
     private val habits: List<HabitType> = MOCK_HABITS.toList()
 

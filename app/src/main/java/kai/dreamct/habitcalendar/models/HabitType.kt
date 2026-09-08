@@ -1,6 +1,7 @@
-package kai.dreamct.habitcalendar.models
+﻿package kai.dreamct.habitcalendar.models
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
@@ -8,6 +9,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.vector.ImageVector
+import kai.dreamct.habitcalendar.data.local.entity.HabitEntity
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -82,7 +84,47 @@ val COMMON_ICONS = listOf(
     Icons.Default.CameraAlt, Icons.Default.Coffee
 )
 
-val MOCK_HABITS = mutableStateListOf(
+// ---- HabitType <-> HabitEntity 转换 ----
+
+/** HabitType 转 HabitEntity 用于数据库存储 */
+fun HabitType.toEntity(sortOrder: Int = 0): HabitEntity {
+    val iconIdx = COMMON_ICONS.indexOfFirst { it == this.icon }.coerceAtLeast(0)
+    return HabitEntity(
+        id = this.id,
+        name = this.name,
+        colorArgb = this.color.toArgb().toLong(),
+        iconIndex = iconIdx,
+        typeName = this.config.type.name,
+        dailyTargetCount = this.config.dailyTargetCount,
+        defaultDurationMinutes = this.config.defaultDurationMinutes,
+        dailyTargetMinutes = this.config.dailyTargetMinutes,
+        allowManualDurationEdit = this.config.allowManualDurationEdit,
+        sortOrder = sortOrder
+    )
+}
+
+/** HabitEntity 转 HabitType 用于 UI 层 */
+fun HabitEntity.toHabitType(): HabitType {
+    val type = runCatching { CheckInType.valueOf(this.typeName) }.getOrNull() ?: CheckInType.SINGLE
+    val icon = COMMON_ICONS.getOrElse(this.iconIndex) { COMMON_ICONS[0] }
+    val color = Color(this.colorArgb.toInt())
+    return HabitType(
+        id = this.id,
+        name = this.name,
+        color = color,
+        icon = icon,
+        config = HabitTypeConfig(
+            type = type,
+            dailyTargetCount = this.dailyTargetCount,
+            defaultDurationMinutes = this.defaultDurationMinutes,
+            dailyTargetMinutes = this.dailyTargetMinutes,
+            allowManualDurationEdit = this.allowManualDurationEdit
+        )
+    )
+}
+
+// 默认习惯列表，首次启动时作为种子数据写入数据库
+val DEFAULT_HABITS = listOf(
     HabitType(
         id = "1", name = "阅读", color = Color(0xFF64B5F6), icon = Icons.Default.Book,
         config = HabitTypeConfig(type = CheckInType.SINGLE)
@@ -114,3 +156,6 @@ val MOCK_HABITS = mutableStateListOf(
         config = HabitTypeConfig(type = CheckInType.MULTIPLE, dailyTargetCount = 2)
     ),
 )
+
+/** 运行时可变的习惯列表，由 HomeViewModel 从数据库加载后填充 */
+val MOCK_HABITS = mutableStateListOf<HabitType>()

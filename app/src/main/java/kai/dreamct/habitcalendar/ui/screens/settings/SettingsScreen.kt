@@ -32,22 +32,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kai.dreamct.habitcalendar.Config
 import kai.dreamct.habitcalendar.data.local.AppDatabase
 import kai.dreamct.habitcalendar.data.local.entity.RecordEntity
+import kai.dreamct.habitcalendar.models.CalendarDisplayMode
 import kai.dreamct.habitcalendar.models.CheckInType
 import kai.dreamct.habitcalendar.models.COMMON_COLORS
 import kai.dreamct.habitcalendar.models.COMMON_ICONS
 import kai.dreamct.habitcalendar.models.HabitType
 import kai.dreamct.habitcalendar.models.HabitTypeConfig
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
+import kai.dreamct.habitcalendar.models.toEntity
+import kai.dreamct.habitcalendar.ui.theme.AppTheme
 import kai.dreamct.habitcalendar.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -61,6 +67,13 @@ fun SettingsScreen() {
     val scrollState = rememberScrollState()
     var showManageHabits by remember { mutableStateOf(false) }
     var showMakeUpCheckIn by remember { mutableStateOf(false) }
+    var showCalendarSettings by remember { mutableStateOf(false) }
+    var showThemeSettings by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val config = remember { Config.getInstance(context) }
+    val calendarDisplayMode by config.calendarDisplayMode.collectAsState()
+    val currentTheme by config.appTheme.collectAsState()
 
     Column(
         modifier = Modifier
@@ -106,11 +119,20 @@ fun SettingsScreen() {
 
         // 个性化
         SettingsSectionTitle("个性化")
+
         SettingsCard {
             SettingListItem(
+                title = "日历设置",
+                subtitle = calendarDisplayMode.displayName,
+                icon = Icons.Default.EditCalendar,
+                onClick = { showCalendarSettings = true }
+            )
+            SettingsDivider()
+            SettingListItem(
                 title = "主题颜色",
-                subtitle = "默认",
-                icon = Icons.Default.Palette
+                subtitle = currentTheme.displayName,
+                icon = Icons.Default.Palette,
+                onClick = { showThemeSettings = true }
             )
             SettingsDivider()
             SettingListItem(
@@ -179,6 +201,22 @@ fun SettingsScreen() {
     if (showMakeUpCheckIn) {
         MakeUpCheckInDialog(onDismiss = { showMakeUpCheckIn = false })
     }
+
+    if (showCalendarSettings) {
+        CalendarSettingsDialog(
+            currentMode = calendarDisplayMode,
+            onModeSelected = { config.setCalendarDisplayMode(it) },
+            onDismiss = { showCalendarSettings = false }
+        )
+    }
+
+    if (showThemeSettings) {
+        ThemeSettingsDialog(
+            currentTheme = currentTheme,
+            onThemeSelected = { config.setAppTheme(it) },
+            onDismiss = { showThemeSettings = false }
+        )
+    }
 }
 
 @Composable
@@ -213,6 +251,8 @@ fun ManageHabitsDialogPreview() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManageHabitsDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("管理项目", "新增项目")
 
@@ -358,7 +398,14 @@ fun ManageHabitsDialog(onDismiss: () -> Unit) {
                                                             tint = MaterialTheme.colorScheme.primary
                                                         )
                                                     }
-                                                    IconButton(onClick = { MOCK_HABITS.remove(habit) }) {
+                                                    IconButton(onClick = {
+                                                        val habitId = habit.id
+                                                        MOCK_HABITS.remove(habit)
+                                                        scope.launch(Dispatchers.IO) {
+                                                            AppDatabase.getDatabase(context).habitDao()
+                                                                .deleteHabit(habitId)
+                                                        }
+                                                    }) {
                                                         Icon(
                                                             Icons.Default.Delete,
                                                             contentDescription = "删除",
@@ -423,12 +470,18 @@ fun ManageHabitsDialog(onDismiss: () -> Unit) {
                                 val index = MOCK_HABITS.indexOfFirst { it.id == targetId }
                                 if (index >= 0) {
                                     val original = MOCK_HABITS[index]
-                                    MOCK_HABITS[index] = original.copy(
+                                    val updated = original.copy(
                                         name = formName,
                                         color = formColor,
                                         icon = formIcon,
                                         config = buildConfig()
                                     )
+                                    MOCK_HABITS[index] = updated
+                                    // 持久化到数据库
+                                    scope.launch(Dispatchers.IO) {
+                                        AppDatabase.getDatabase(context).habitDao()
+                                            .upsertHabit(updated.toEntity(index))
+                                    }
                                 }
                                 editingHabitId = null // 保存后退出编辑模式，返回列表
                             }
@@ -444,15 +497,19 @@ fun ManageHabitsDialog(onDismiss: () -> Unit) {
                         onClick = {
                             if (formName.isNotBlank()) {
                                 val newId = ((MOCK_HABITS.maxOfOrNull { it.id.toIntOrNull() ?: 0 } ?: 0) + 1).toString()
-                                MOCK_HABITS.add(
-                                    HabitType(
-                                        id = newId,
-                                        name = formName,
-                                        color = formColor,
-                                        icon = formIcon,
-                                        config = buildConfig()
-                                    )
+                                val newHabit = HabitType(
+                                    id = newId,
+                                    name = formName,
+                                    color = formColor,
+                                    icon = formIcon,
+                                    config = buildConfig()
                                 )
+                                MOCK_HABITS.add(newHabit)
+                                // 持久化到数据库
+                                scope.launch(Dispatchers.IO) {
+                                    AppDatabase.getDatabase(context).habitDao()
+                                        .upsertHabit(newHabit.toEntity(MOCK_HABITS.size - 1))
+                                }
                                 enterNewMode()
                                 selectedTab = 0
                             }
@@ -747,6 +804,156 @@ fun MakeUpCheckInDialog(onDismiss: () -> Unit) {
             }
         )
     }
+}
+
+@Composable
+fun ThemeSettingsDialog(
+    currentTheme: AppTheme,
+    onThemeSelected: (AppTheme) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var isSwitching by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!isSwitching) onDismiss() },
+        title = { Text("主题颜色") },
+        text = {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AppTheme.entries.forEach { theme ->
+                        val isSelected = theme == currentTheme
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !isSwitching) {
+                                    if (theme == currentTheme) {
+                                        onDismiss()
+                                        return@clickable
+                                    }
+                                    isSwitching = true
+                                    scope.launch {
+                                        delay(600)
+                                        onThemeSelected(theme)
+                                        isSwitching = false
+                                        onDismiss()
+                                    }
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = null,
+                                enabled = !isSwitching
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = theme.displayName,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 56.dp, height = 32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = theme.previewColors
+                                                .ifEmpty { listOf(Color.Gray) }
+                                        )
+                                    )
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                            )
+                        }
+                    }
+                }
+
+                if (isSwitching) {
+                    Surface(
+                        modifier = Modifier.matchParentSize(),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            CircularProgressIndicator()
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "主题切换中...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, enabled = !isSwitching) { Text("关闭") }
+        }
+    )
+}
+
+@Composable
+fun CalendarSettingsDialog(
+    currentMode: CalendarDisplayMode,
+    onModeSelected: (CalendarDisplayMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("日历显示样式") },
+        text = {
+            Column {
+                CalendarDisplayMode.entries.forEach { mode ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onModeSelected(mode)
+                                onDismiss()
+                            }
+                            .padding(vertical = 12.dp)
+                    ) {
+                        RadioButton(
+                            selected = mode == currentMode,
+                            onClick = {
+                                onModeSelected(mode)
+                                onDismiss()
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = mode.displayName,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
 }
 
 /**

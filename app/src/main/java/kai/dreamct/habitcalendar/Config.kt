@@ -25,9 +25,32 @@ class Config private constructor(context: Context) {
     )
     val appTheme: StateFlow<AppTheme> = _appTheme.asStateFlow()
 
+    /** 追踪打卡目标：被选中的打卡项目 id 集合，首页据此展示今日进度卡片 */
+    private val _trackedHabitIds = MutableStateFlow(
+        prefs.getString(KEY_TRACKED_HABITS, null)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            ?: emptySet()
+    )
+    val trackedHabitIds: StateFlow<Set<String>> = _trackedHabitIds.asStateFlow()
+
     fun setCalendarDisplayMode(mode: CalendarDisplayMode) {
         prefs.edit().putString(KEY_CALENDAR_MODE, mode.key).apply()
         _calendarDisplayMode.value = mode
+    }
+
+    fun setTrackedHabitIds(ids: Set<String>) {
+        prefs.edit().putString(
+            KEY_TRACKED_HABITS,
+            if (ids.isEmpty()) null else ids.joinToString(",")
+        ).apply()
+        _trackedHabitIds.value = ids
+    }
+
+    /** 勾选/取消勾选单个追踪目标 */
+    fun toggleTrackedHabit(habitId: String, checked: Boolean) {
+        setTrackedHabitIds(if (checked) _trackedHabitIds.value + habitId else _trackedHabitIds.value - habitId)
     }
 
     fun setAppTheme(theme: AppTheme) {
@@ -39,6 +62,7 @@ class Config private constructor(context: Context) {
         private const val PREFS_NAME = "habit_calendar_settings"
         private const val KEY_CALENDAR_MODE = "calendar_display_mode"
         private const val KEY_APP_THEME = "app_theme"
+        private const val KEY_TRACKED_HABITS = "tracked_habit_ids"
 
         @Volatile
         private var INSTANCE: Config? = null

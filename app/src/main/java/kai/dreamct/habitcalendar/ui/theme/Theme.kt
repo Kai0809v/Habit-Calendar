@@ -11,8 +11,17 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+
+/**
+ * 页面背景相对卡片表面的明度差（层次感参数）：
+ * 浅色模式把背景向黑色压 1%，深色模式压 12%，
+ * 使卡片在两种模式下都比页面背景亮一档，自然"浮"出页面。
+ */
+private const val LIGHT_BG_DARKEN = 0.01f
+private const val DARK_BG_DARKEN = 0.12f
 
 private val lightScheme = lightColorScheme(
     primary = primaryLight,
@@ -271,8 +280,17 @@ fun MyAppTheme(
         else -> appTheme.colorScheme(darkTheme)
     }
 
+    // 层次感：页面背景比卡片表面暗一档（深浅色模式均生效）
+    val layeredScheme = colorScheme.copy(
+        background = lerp(
+            colorScheme.background,
+            Color.Black,
+            if (darkTheme) DARK_BG_DARKEN else LIGHT_BG_DARKEN
+        )
+    )
+
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = layeredScheme,
         typography = AppTypography,
         content = content
     )

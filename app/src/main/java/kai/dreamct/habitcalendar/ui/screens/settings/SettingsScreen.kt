@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
@@ -67,6 +68,7 @@ fun SettingsScreen() {
     val scrollState = rememberScrollState()
     var showManageHabits by remember { mutableStateOf(false) }
     var showMakeUpCheckIn by remember { mutableStateOf(false) }
+    var showTrackedGoals by remember { mutableStateOf(false) }
     var showCalendarSettings by remember { mutableStateOf(false) }
     var showThemeSettings by remember { mutableStateOf(false) }
 
@@ -74,6 +76,7 @@ fun SettingsScreen() {
     val config = remember { Config.getInstance(context) }
     val calendarDisplayMode by config.calendarDisplayMode.collectAsState()
     val currentTheme by config.appTheme.collectAsState()
+    val trackedHabitIds by config.trackedHabitIds.collectAsState()
 
     Column(
         modifier = Modifier
@@ -112,6 +115,14 @@ fun SettingsScreen() {
                 subtitle = "补录遗漏的打卡记录",
                 icon = Icons.Default.AddTask,
                 onClick = { showMakeUpCheckIn = true }
+            )
+            SettingsDivider()
+            SettingListItem(
+                title = "追踪打卡目标",
+                subtitle = if (trackedHabitIds.isEmpty()) "未设置，选择后将在首页展示进度"
+                          else "已选择 ${trackedHabitIds.size} 项",
+                icon = Icons.Default.TrackChanges,
+                onClick = { showTrackedGoals = true }
             )
         }
 
@@ -200,6 +211,14 @@ fun SettingsScreen() {
 
     if (showMakeUpCheckIn) {
         MakeUpCheckInDialog(onDismiss = { showMakeUpCheckIn = false })
+    }
+
+    if (showTrackedGoals) {
+        TrackedGoalsDialog(
+            trackedIds = trackedHabitIds,
+            onToggle = { habitId, checked -> config.toggleTrackedHabit(habitId, checked) },
+            onDismiss = { showTrackedGoals = false }
+        )
     }
 
     if (showCalendarSettings) {
@@ -689,6 +708,72 @@ fun HabitConfigForm(
             }
         }
     }
+}
+
+/**
+ * 追踪打卡目标选择对话框：从现有打卡项目中勾选要在首页展示进度的目标。
+ * 点击即保存，无需额外确认。
+ */
+@Composable
+fun TrackedGoalsDialog(
+    trackedIds: Set<String>,
+    onToggle: (habitId: String, checked: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("追踪打卡目标") },
+        text = {
+            Column {
+                Text(
+                    text = "勾选要在首页追踪的打卡项目",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                if (MOCK_HABITS.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "暂无打卡项目，请先在「管理打卡项目」中添加",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        MOCK_HABITS.forEach { habit ->
+                            val checked = habit.id in trackedIds
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onToggle(habit.id, !checked) }
+                                    .padding(vertical = 6.dp, horizontal = 4.dp)
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = null)
+                                Icon(habit.icon, contentDescription = null, tint = habit.color)
+                                Spacer(Modifier.width(10.dp))
+                                Text(habit.name)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

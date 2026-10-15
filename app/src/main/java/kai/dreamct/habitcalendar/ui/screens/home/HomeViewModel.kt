@@ -14,6 +14,8 @@ import kai.dreamct.habitcalendar.models.HabitType
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.models.toEntity
 import kai.dreamct.habitcalendar.models.toHabitType
+import kai.dreamct.habitcalendar.ui.animation.CheckInEvent
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +48,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 日历显示模式：启动时从设置中读取，后续变更会同步到 UI */
     val calendarDisplayMode = config.calendarDisplayMode
+
+    /** 追踪打卡目标：用户在设置中选择要追踪的打卡项目 id 集合 */
+    val trackedHabitIds = config.trackedHabitIds
+
+    /** 最近一次打卡事件：驱动主界面打卡反馈动画（水滴溅射 / 日历单元格动画） */
+    private val _lastCheckInEvent = MutableStateFlow<CheckInEvent?>(null)
+    val lastCheckInEvent = _lastCheckInEvent.asStateFlow()
 
     fun setCalendarExpanded(expanded: Boolean) {
         _isCalendarExpanded.value = expanded
@@ -127,6 +136,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             )
             repository.insert(newRecord)
             println("DB: 已保存 ${habit.name} at ${newRecord.checkInTime} duration=${actualDuration}")
+            // 触发打卡反馈动画；动画播完后清除事件，避免回到主页时重播旧动画
+            val event = CheckInEvent(
+                habitId = habit.id,
+                dateTime = newRecord.checkInTime,
+                seq = System.nanoTime()
+            )
+            _lastCheckInEvent.value = event
+            delay(1500)
+            if (_lastCheckInEvent.value?.seq == event.seq) {
+                _lastCheckInEvent.value = null
+            }
         }
     }
 

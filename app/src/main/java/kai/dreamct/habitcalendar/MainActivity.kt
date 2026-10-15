@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,7 @@ import kai.dreamct.habitcalendar.ui.screens.stats.StatsScreen
 import kai.dreamct.habitcalendar.ui.theme.AppTheme
 import kai.dreamct.habitcalendar.ui.theme.MyAppTheme
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
+import kai.dreamct.habitcalendar.ui.theme.layeredBorder
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,7 +142,23 @@ fun HabitCalendarApp() {
         }
         */
 
-        // 3. 底部悬浮导航栏
+        // 3. 底部渐隐遮罩：内容滚近导航栏时先淡出，让白色 dock 与滚动内容有明确边界
+        //    （遮罩颜色 = 页面背景色，因此对背景本身不可见，只"吃掉"滚入的卡片）
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(150.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to MaterialTheme.colorScheme.background.copy(alpha = 0f),
+                        0.6f to MaterialTheme.colorScheme.background.copy(alpha = 0.9f),
+                        1f to MaterialTheme.colorScheme.background
+                    )
+                )
+        )
+
+        // 4. 底部悬浮导航栏
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -236,9 +255,11 @@ fun FloatingNavBar(
             .padding(horizontal = 56.dp)
             .height(64.dp)
             .fillMaxWidth()
-            .naturalShadow(elevation = 12.dp, shape = navShape, alpha = 0.1f)
+            .naturalShadow(elevation = 14.dp, shape = navShape, alpha = 0.12f)
             .clip(navShape),
         color = MaterialTheme.colorScheme.surface,
+        // dock 悬浮于滚动内容之上，描边比内容卡片更实，保证白色底与内容有明确边界
+        border = layeredBorder(lightAlpha = 0.75f)
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
@@ -261,9 +282,19 @@ fun NavBarItem(
 ) {
     val backgroundColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
     val iconColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    // 选中项从 dock 上微微"抬起"，形成 页面 < 卡片 < dock < 选中项 的层级
+    val pillElevation by animateDpAsState(
+        targetValue = if (isSelected) 3.dp else 0.dp,
+        label = "navPillElevation"
+    )
 
     Column(
         modifier = Modifier
+            .naturalShadow(
+                elevation = pillElevation,
+                shape = RoundedCornerShape(20.dp),
+                alpha = 0.07f
+            )
             .clip(RoundedCornerShape(20.dp))
             .background(backgroundColor)
             .clickable { onClick() }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Today
@@ -52,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -67,6 +70,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -80,10 +84,15 @@ import kai.dreamct.habitcalendar.models.CheckInType
 import kai.dreamct.habitcalendar.models.HabitType
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.ui.components.CalendarView
+import kai.dreamct.habitcalendar.ui.animation.CheckInEvent
+import kai.dreamct.habitcalendar.ui.animation.DropletSplashEffect
+import kai.dreamct.habitcalendar.ui.animation.animateCheckInProgress
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
+import kai.dreamct.habitcalendar.ui.theme.layeredBorder
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,6 +103,8 @@ fun HomeScreen(
     val currentMonth by viewModel.currentMonth.collectAsState()
     val isCalendarExpanded by viewModel.isCalendarExpanded.collectAsState()
     val calendarDisplayMode by viewModel.calendarDisplayMode.collectAsState()
+    val trackedHabitIds by viewModel.trackedHabitIds.collectAsState()
+    val checkInEvent by viewModel.lastCheckInEvent.collectAsState()
     val sheetState = rememberModalBottomSheetState()
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
 
@@ -114,6 +125,8 @@ fun HomeScreen(
     val todayRecords by remember(uiRecords) {
         derivedStateOf { uiRecords.filter { it.dateTime.toLocalDate() == today } }
     }
+    // 追踪打卡目标：从现有打卡项目中筛选出被追踪的（设置里未选择时不展示卡片）
+    val trackedHabits = MOCK_HABITS.filter { it.id in trackedHabitIds }
     // 时长输入对话框当前关联的习惯（非 null 即显示对话框）
     var durationDialogHabit by remember { mutableStateOf<HabitType?>(null) }
 
@@ -125,36 +138,55 @@ fun HomeScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = 20.dp)
                 .padding(top = 24.dp)
-                // 底部留足空间：底部导航栏(64dp+24dp) + 打卡卡片区(142dp) + 间距
-                .padding(bottom = 280.dp),
+                // 底部留足空间：底部导航栏(64dp+24dp) + 间距
+                .padding(bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // 1. 顶部合并卡片（日期 + 每日一言）
             HomeTopCard(today = today)
 
-            // 2. 日历卡片（页面主体）
-            CalendarCard(
-                currentMonth = currentMonth,
-                isExpanded = isCalendarExpanded,
-                expansionProgress = expansionProgress,
-                records = uiRecords,
-                habits = MOCK_HABITS,
-                displayMode = calendarDisplayMode,
-                showJumpButton = !isShowingTodayMonth,
-                onPreviousMonth = { viewModel.onPreviousMonth() },
-                onNextMonth = { viewModel.onNextMonth() },
-                onJumpToToday = { viewModel.jumpToToday() },
-                onToggleExpand = { viewModel.setCalendarExpanded(!isCalendarExpanded) },
-                onDateClick = { date -> selectedDate = date }
-            )
+            // 2. 追踪打卡目标卡片（未设置追踪目标时不展示）
+            if (trackedHabits.isNotEmpty()) {
+                Column {
+                    SectionHeader(title = "今日追踪", subtitle = "完成进度一览")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TrackedGoalsCard(
+                        goals = trackedHabits,
+                        todayRecords = todayRecords,
+                        checkInEvent = checkInEvent
+                    )
+                }
+            }
 
             // 3. 今日习惯快捷打卡
             TodayHabitsSection(
                 habits = MOCK_HABITS,
                 todayRecords = todayRecords,
+                checkInEvent = checkInEvent,
                 onCheckIn = { habit -> viewModel.addCheckIn(habit) },
                 onDurationCheckIn = { habit -> durationDialogHabit = habit }
             )
+
+            // 4. 日历卡片
+            Column {
+                SectionHeader(title = "打卡日历", subtitle = "按月查看打卡记录")
+                Spacer(modifier = Modifier.height(12.dp))
+                CalendarCard(
+                    currentMonth = currentMonth,
+                    isExpanded = isCalendarExpanded,
+                    expansionProgress = expansionProgress,
+                    records = uiRecords,
+                    habits = MOCK_HABITS,
+                    displayMode = calendarDisplayMode,
+                    showJumpButton = !isShowingTodayMonth,
+                    onPreviousMonth = { viewModel.onPreviousMonth() },
+                    onNextMonth = { viewModel.onNextMonth() },
+                    onJumpToToday = { viewModel.jumpToToday() },
+                    onToggleExpand = { viewModel.setCalendarExpanded(!isCalendarExpanded) },
+                    onDateClick = { date -> selectedDate = date },
+                    recentCheckIn = checkInEvent
+                )
+            }
         }
 
         // 底部抽屉详情
@@ -191,6 +223,8 @@ fun HomeScreen(
 
 @Composable
 fun HomeTopCard(today: LocalDate) {
+    // 通过表面亮度判断当前是否浅色配色（不依赖系统深色模式开关）
+    val isLightScheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val greeting = when (java.time.LocalTime.now().hour) {
         in 5..11 -> "早上好"
         in 12..17 -> "下午好"
@@ -242,11 +276,22 @@ fun HomeTopCard(today: LocalDate) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
+                        // 浅色模式下「同色 + 透明度」渐变会混入浅色页面背景而不可见，
+                        // 改用 primary/tertiary/secondary container 三段色相渐变；
+                        // 暗色模式保持原有淡出效果
                         Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                            ),
+                            colors = if (isLightScheme) {
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.tertiaryContainer,
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                )
+                            } else {
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                )
+                            },
                             start = Offset(0f, 0f),
                             end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
                         )
@@ -290,32 +335,250 @@ fun HomeTopCard(today: LocalDate) {
     }
 }
 
+// ==================== 追踪打卡目标卡片 ====================
+
+/**
+ * 板块小节标题：统一主界面各板块（今日追踪/今日习惯/打卡日历）的标题层级，
+ * 形成一致的扫读锚点。
+ */
+@Composable
+private fun SectionHeader(title: String, subtitle: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/**
+ * 追踪打卡目标卡片：左侧为总进度圆环（圆环内为任务列表图标，下方 m/n 项），
+ * 右侧为各目标的图标 + 名称/百分比 + 进度条。未设置追踪目标时不展示。
+ */
+@Composable
+fun TrackedGoalsCard(
+    goals: List<HabitType>,
+    todayRecords: List<CheckInRecord>,
+    checkInEvent: CheckInEvent? = null
+) {
+    // 各目标的今日进度（0f..1f）
+    val goalProgress = goals.map { it to todayProgressOf(it, todayRecords) }
+    val completedCount = goalProgress.count { it.second >= 1f }
+    val totalCount = goalProgress.size
+    val overallProgress = if (totalCount > 0) completedCount.toFloat() / totalCount else 0f
+    val allCompleted = completedCount == totalCount
+    val ringColor = if (allCompleted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+    val cardShape = RoundedCornerShape(24.dp)
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .naturalShadow(elevation = 4.dp, shape = cardShape, alpha = 0.07f),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = layeredBorder()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 左侧较窄容器：圆环进度 + m/n 项
+            Column(
+                modifier = Modifier.width(72.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .drawBehind {
+                            val strokeWidth = 4.dp.toPx()
+                            val ringRadius = (size.minDimension - strokeWidth) / 2
+
+                            // 背景环
+                            drawCircle(
+                                color = trackColor,
+                                radius = ringRadius,
+                                style = Stroke(width = strokeWidth)
+                            )
+
+                            // 进度环
+                            if (overallProgress > 0f) {
+                                drawArc(
+                                    color = ringColor,
+                                    startAngle = -90f,
+                                    sweepAngle = overallProgress * 360f,
+                                    useCenter = false,
+                                    style = Stroke(width = strokeWidth),
+                                    topLeft = Offset(
+                                        (size.width - ringRadius * 2) / 2,
+                                        (size.height - ringRadius * 2) / 2
+                                    ),
+                                    size = Size(ringRadius * 2, ringRadius * 2)
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Checklist,
+                        contentDescription = "追踪打卡目标",
+                        tint = ringColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "$completedCount/$totalCount 项",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            // 右侧较宽容器：各目标进度列表
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                goalProgress.forEach { (habit, progress) ->
+                    TrackedGoalRow(habit = habit, progress = progress, checkInEvent = checkInEvent)
+                }
+            }
+        }
+    }
+}
+
+/** 追踪目标单行：左侧目标图标，右侧名称/百分比 + 对应颜色进度条 */
+@Composable
+private fun TrackedGoalRow(
+    habit: HabitType,
+    progress: Float,
+    checkInEvent: CheckInEvent? = null
+) {
+    // 进度平滑动画，百分比跟随动画值滚动
+    // （预留接口：ProgressAnimationStyle 可接入设置切换/关闭，见 ui.animation 包）
+    val animatedProgress = animateCheckInProgress(progress)
+    val percent = (animatedProgress.coerceIn(0f, 1f) * 100).roundToInt()
+
+    // 水滴溅射触发：仅响应属于当前习惯的打卡事件
+    var splashTrigger by remember { mutableStateOf(0L) }
+    LaunchedEffect(checkInEvent) {
+        if (checkInEvent?.habitId == habit.id) {
+            splashTrigger = checkInEvent.seq
+        }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .background(habit.color.copy(alpha = 0.15f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = habit.icon,
+                contentDescription = habit.name,
+                tint = habit.color,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Box(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = habit.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "$percent%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = habit.color,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(habit.color.copy(alpha = 0.15f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(habit.color)
+                    )
+                }
+            }
+
+            // 水滴溅射层：从进度条末端向外溅射
+            DropletSplashEffect(
+                trigger = splashTrigger,
+                color = habit.color,
+                modifier = Modifier.matchParentSize(),
+                originFraction = Offset(progress.coerceIn(0f, 1f), 0.8f),
+                spreadFraction = 0.9f
+            )
+        }
+    }
+}
+
+/** 计算某习惯今日进度（0f..1f），SINGLE 看 0/1，MULTIPLE 看次数，DURATION 看累计时长 */
+private fun todayProgressOf(habit: HabitType, todayRecords: List<CheckInRecord>): Float {
+    val todayCount = todayRecords.count { it.habitId == habit.id }
+    val todayMinutes = todayRecords
+        .filter { it.habitId == habit.id }
+        .sumOf { it.durationMinutes ?: 0 }
+    return when (habit.config.type) {
+        CheckInType.SINGLE -> if (todayCount > 0) 1f else 0f
+        CheckInType.MULTIPLE ->
+            (todayCount.toFloat() / habit.config.dailyTargetCount).coerceIn(0f, 1f)
+        CheckInType.DURATION ->
+            (todayMinutes.toFloat() / habit.config.dailyTargetMinutes).coerceIn(0f, 1f)
+    }
+}
+
 @Composable
 fun TodayHabitsSection(
     habits: List<HabitType>,
     todayRecords: List<CheckInRecord>,
+    checkInEvent: CheckInEvent? = null,
     onCheckIn: (HabitType) -> Unit,
     onDurationCheckIn: (HabitType) -> Unit
 ) {
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "今日习惯",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "点击快速打卡",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                fontWeight = FontWeight.Medium
-            )
-        }
+        SectionHeader(title = "今日习惯", subtitle = "点击快速打卡")
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -338,6 +601,7 @@ fun TodayHabitsSection(
                     habit = habit,
                     todayCount = todayCount,
                     todayMinutes = todayMinutes,
+                    checkInEvent = checkInEvent,
                     onClick = onClick
                 )
             }
@@ -350,6 +614,7 @@ fun HabitQuickCard(
     habit: HabitType,
     todayCount: Int,
     todayMinutes: Int,
+    checkInEvent: CheckInEvent? = null,
     onClick: () -> Unit
 ) {
     val config = habit.config
@@ -378,6 +643,9 @@ fun HabitQuickCard(
         }
     }
 
+    // 进度平滑动画（目标值用于完成态判断，绘制用动画值）
+    // （预留接口：ProgressAnimationStyle 可接入设置切换/关闭，见 ui.animation 包）
+    val animatedProgress = animateCheckInProgress(progress)
     val isCompleted = progress >= 1f
     val ringColor = if (isCompleted) MaterialTheme.colorScheme.secondary else habit.color
     val cardBackground = if (isCompleted) {
@@ -391,91 +659,113 @@ fun HabitQuickCard(
         MaterialTheme.colorScheme.onSurface
     }
 
+    // 水滴溅射触发：仅响应属于当前习惯的打卡事件
+    var splashTrigger by remember { mutableStateOf(0L) }
+    LaunchedEffect(checkInEvent) {
+        if (checkInEvent?.habitId == habit.id) {
+            splashTrigger = checkInEvent.seq
+        }
+    }
+
     Card(
         modifier = Modifier
             .width(108.dp)
             .height(150.dp)
+            // 次级卡片：阴影降为 2dp，与大卡（4dp）拉开层级
+            .naturalShadow(elevation = 2.dp, shape = RoundedCornerShape(24.dp), alpha = 0.07f)
             .clickable(enabled = canCheckIn, onClick = onClick),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = cardBackground),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isCompleted) 0.dp else 1.dp)
+        border = layeredBorder(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            // 图标 + 环形进度
-            Box(
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
-                    .size(56.dp)
-                    .drawBehind {
-                        val strokeWidth = 3.5.dp.toPx()
-                        val ringRadius = (size.minDimension - strokeWidth) / 2
-
-                        // 背景环
-                        drawCircle(
-                            color = trackColor,
-                            radius = ringRadius,
-                            style = Stroke(width = strokeWidth)
-                        )
-
-                        // 进度环
-                        if (progress > 0f) {
-                            drawArc(
-                                color = ringColor,
-                                startAngle = -90f,
-                                sweepAngle = progress * 360f,
-                                useCenter = false,
-                                style = Stroke(width = strokeWidth),
-                                topLeft = Offset(
-                                    (size.width - ringRadius * 2) / 2,
-                                    (size.height - ringRadius * 2) / 2
-                                ),
-                                size = Size(ringRadius * 2, ringRadius * 2)
-                            )
-                        }
-                    },
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
+                // 图标 + 环形进度
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            ringColor.copy(alpha = 0.12f),
-                            CircleShape
-                        ),
+                        .size(56.dp)
+                        .drawBehind {
+                            val strokeWidth = 3.5.dp.toPx()
+                            val ringRadius = (size.minDimension - strokeWidth) / 2
+
+                            // 背景环
+                            drawCircle(
+                                color = trackColor,
+                                radius = ringRadius,
+                                style = Stroke(width = strokeWidth)
+                            )
+
+                            // 进度环
+                            if (animatedProgress > 0f) {
+                                drawArc(
+                                    color = ringColor,
+                                    startAngle = -90f,
+                                    sweepAngle = (animatedProgress * 360f).coerceAtMost(360f),
+                                    useCenter = false,
+                                    style = Stroke(width = strokeWidth),
+                                    topLeft = Offset(
+                                        (size.width - ringRadius * 2) / 2,
+                                        (size.height - ringRadius * 2) / 2
+                                    ),
+                                    size = Size(ringRadius * 2, ringRadius * 2)
+                                )
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (isCompleted) Icons.Default.Check else habit.icon,
-                        contentDescription = habit.name,
-                        tint = ringColor,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(
+                                ringColor.copy(alpha = 0.12f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isCompleted) Icons.Default.Check else habit.icon,
+                            contentDescription = habit.name,
+                            tint = ringColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = habit.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = progressText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isCompleted) MaterialTheme.colorScheme.secondary
+                       else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = habit.name,
-                style = MaterialTheme.typography.bodySmall,
-                color = contentColor,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = progressText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isCompleted) MaterialTheme.colorScheme.secondary
-                       else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+            // 水滴溅射层：从圆环中心向外溅射
+            DropletSplashEffect(
+                trigger = splashTrigger,
+                color = habit.color,
+                modifier = Modifier.matchParentSize(),
+                originFraction = Offset(0.5f, 0.36f),
+                spreadFraction = 0.55f
             )
         }
     }
@@ -806,7 +1096,8 @@ fun CalendarCard(
     onNextMonth: () -> Unit,
     onJumpToToday: () -> Unit,
     onToggleExpand: () -> Unit,
-    onDateClick: (LocalDate) -> Unit
+    onDateClick: (LocalDate) -> Unit,
+    recentCheckIn: CheckInEvent? = null
 ) {
     val cardShape = RoundedCornerShape(28.dp)
     val calendarScale by animateFloatAsState(
@@ -823,7 +1114,8 @@ fun CalendarCard(
             .fillMaxWidth()
             .naturalShadow(elevation = 4.dp, shape = cardShape, alpha = 0.07f),
         shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = layeredBorder()
     ) {
         Column(
             modifier = Modifier.padding(16.dp)
@@ -852,6 +1144,7 @@ fun CalendarCard(
                     habits = habits,
                     progressProvider = { expansionProgress },
                     displayMode = displayMode,
+                    recentCheckIn = recentCheckIn,
                     onDateClick = onDateClick
                 )
 

@@ -1,5 +1,7 @@
 package kai.dreamct.habitcalendar.ui.components
 
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -155,6 +157,7 @@ fun MetricSelector(
  * 点击柱子或数据点后弹出的详情浮层
  * 显示：日期标签、每个习惯的项目名 + 数值（按指标格式化）
  */
+@RequiresApi(Build.VERSION_CODES.N)
 @Composable
 fun ChartDetailTag(
     dataPoint: ChartDataPoint,

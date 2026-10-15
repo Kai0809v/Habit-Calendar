@@ -17,6 +17,8 @@
 ## 应用界面部分截图
 - 主界面  
   ![主界面图片](./pictures/home.png)
+- 两种日历样式（默认折叠，可展开）  
+  ![日历样式图片](./pictures/home2.png)
 - 统计页  
   ![统计页图片](./pictures/stats.png)
 - 设置页  

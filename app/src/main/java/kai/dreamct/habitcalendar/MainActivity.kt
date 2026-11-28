@@ -1,8 +1,7 @@
-﻿package kai.dreamct.habitcalendar
+package kai.dreamct.habitcalendar
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.animateDpAsState
@@ -90,11 +89,9 @@ fun HabitCalendarApp() {
                     HomeScreen(viewModel = homeViewModel)
                 }
                 composable("stats") {
-                    BackHandler { navController.navigate("home") }
                     StatsScreen()
                 }
                 composable("settings") {
-                    BackHandler { navController.navigate("home") }
                     SettingsScreen()
                 }
             }

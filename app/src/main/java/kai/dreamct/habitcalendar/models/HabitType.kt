@@ -50,7 +50,9 @@ data class HabitSummary(
     val todayCount: Int,
     val totalCount: Int,
     val todayDurationMinutes: Int,
-    val totalDurationMinutes: Int
+    val totalDurationMinutes: Int,
+    val todayCompletion: Float = 0f,   // 今日完成度 0f..1f
+    val totalCompletion: Float = 0f    // 历史平均每日完成度 0f..1f
 )
 
 data class ChartDataPoint(
@@ -64,7 +66,7 @@ enum class TimeScale(val displayName: String) {
 }
 
 enum class ChartMetric(val displayName: String) {
-    COUNT("次数"), DURATION("时长")
+    COUNT("次数"), DURATION("时长"), COMPLETION("完成率")
 }
 
 val COMMON_COLORS = listOf(

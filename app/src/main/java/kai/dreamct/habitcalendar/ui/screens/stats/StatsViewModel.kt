@@ -8,10 +8,11 @@ import kai.dreamct.habitcalendar.data.local.entity.RecordEntity
 import kai.dreamct.habitcalendar.data.repository.HabitRepository
 import kai.dreamct.habitcalendar.models.ChartDataPoint
 import kai.dreamct.habitcalendar.models.ChartMetric
+import kai.dreamct.habitcalendar.models.CheckInType
 import kai.dreamct.habitcalendar.models.HabitSummary
 import kai.dreamct.habitcalendar.models.HabitType
-import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.models.TimeScale
+import kai.dreamct.habitcalendar.models.toHabitType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,10 +31,22 @@ data class HabitStatData(
     val monthCount: Int,         // 本月累积次数
     val totalCount: Int,         // 累计次数
     val streak: Int,             // 当前连续打卡天数
+    val bestStreak: Int,         // 历史最长连续打卡天数
     val isCheckedInToday: Boolean, // 今日是否已打卡
     val lastCheckIn: LocalDateTime?,
     val durationString: String,
     val contributionData: Map<LocalDate, Int> // 过去一年的打卡分布图
+)
+
+/** 概览页顶部总览数据 */
+data class StatsOverview(
+    val todayCompletion: Float,      // 今日总体完成度 0f..1f（各习惯完成度均值）
+    val yesterdayCompletion: Float,  // 昨日总体完成度
+    val last7DayCounts: List<Int>,   // 近 7 天每日打卡次数（最后一项为今天）
+    val todayDurationMinutes: Int,   // 今日累计时长（分钟）
+    val longestStreak: Int,          // 各习惯中最长的当前连续天数
+    val completedHabits: Int,        // 今日达标的习惯数
+    val habitCount: Int               // 习惯总数
 )
 
 class StatsViewModel(application: Application) : AndroidViewModel(application) {
@@ -42,7 +55,15 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
         db.recordDao(),
         db.habitDao()
     )
-    private val habits: List<HabitType> = MOCK_HABITS.toList()
+
+    /** 数据库中的习惯列表（实时），供统计卡片与图表使用 */
+    val habits: StateFlow<List<HabitType>> = repository.allHabits
+        .map { entities -> entities.map { it.toHabitType() } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     // ===== 时间尺度与指标状态 =====
     private val _timeScale = MutableStateFlow(TimeScale.DAY)
@@ -60,98 +81,165 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ===== Tab2：习惯统计卡片（保留原有逻辑） =====
-    val statCards: StateFlow<List<HabitStatData>> = repository.allRecords.map { records ->
-        val list = mutableListOf<HabitStatData>()
-        val now = LocalDateTime.now()
-        val today = LocalDate.now()
+    val statCards: StateFlow<List<HabitStatData>> =
+        combine(repository.allHabits, repository.allRecords) { habitEntities, records ->
+            val list = mutableListOf<HabitStatData>()
+            val now = LocalDateTime.now()
+            val today = LocalDate.now()
+            val habitList = habitEntities.map { it.toHabitType() }
 
-        habits.forEach { habit ->
-            // 1. 过滤属于该习惯的记录
-            val habitRecords = records.filter { it.habitId == habit.id }
-            val checkInDates = habitRecords.map { it.checkInTime.toLocalDate() }.distinct().sortedDescending()
+            habitList.forEach { habit ->
+                // 1. 过滤属于该习惯的记录
+                val habitRecords = records.filter { it.habitId == habit.id }
+                val checkInDates = habitRecords.map { it.checkInTime.toLocalDate() }.distinct()
+                val dateSet = checkInDates.toSet()
+                val isCheckedInToday = dateSet.contains(today)
 
-            // 2. 基本统计
-            val monthCount = habitRecords.count {
-                it.checkInTime.monthValue == today.monthValue && it.checkInTime.year == today.year
-            }
-            val totalCount = habitRecords.size
-            val lastRecord = habitRecords.maxByOrNull { it.checkInTime }
-            val isCheckedInToday = checkInDates.contains(today)
-
-            // 3. 计算连续天数 (Streak)
-            var currentStreak = 0
-            if (checkInDates.isNotEmpty()) {
-                var checkDate = if (isCheckedInToday) today else today.minusDays(1)
-                if (checkInDates.contains(checkDate)) {
-                    for (date in checkInDates) {
-                        // checkInDates 已是降序，从起始日（今天或昨天）逐日回溯核对
-                        if (checkInDates.contains(checkDate)) {
-                            currentStreak++
-                            checkDate = checkDate.minusDays(1)
-                        } else {
-                            break
-                        }
-                    }
+                // 2. 基本统计
+                val monthCount = habitRecords.count {
+                    it.checkInTime.monthValue == today.monthValue && it.checkInTime.year == today.year
                 }
-            }
+                val totalCount = habitRecords.size
+                val lastRecord = habitRecords.maxByOrNull { it.checkInTime }
 
-            // 4. 计算距离上次打卡
-            val durationStr = if (lastRecord != null) {
-                calculateDuration(lastRecord.checkInTime, now)
-            } else {
-                "从未开始"
-            }
+                // 3. 连续天数：历史最长（升序扫描） + 当前连续（从今天或昨天往回数）
+                var bestStreak = 0
+                var run = 0
+                var prev: LocalDate? = null
+                checkInDates.sorted().forEach { d ->
+                    run = if (prev != null && prev.plusDays(1) == d) run + 1 else 1
+                    if (run > bestStreak) bestStreak = run
+                    prev = d
+                }
+                val currentStreak = currentStreakOf(dateSet, today)
 
-            // 5. 生成贡献图数据 (过去 6 个月)
-            val contributionMap = habitRecords
-                .filter { it.checkInTime.toLocalDate().isAfter(today.minusMonths(6)) }
-                .groupBy { it.checkInTime.toLocalDate() }
-                .mapValues { it.value.size }
+                // 4. 计算距离上次打卡
+                val durationStr = if (lastRecord != null) {
+                    calculateDuration(lastRecord.checkInTime, now)
+                } else {
+                    "从未开始"
+                }
 
-            list.add(
-                HabitStatData(
-                    habit = habit,
-                    monthCount = monthCount,
-                    totalCount = totalCount,
-                    streak = currentStreak,
-                    isCheckedInToday = isCheckedInToday,
-                    lastCheckIn = lastRecord?.checkInTime,
-                    durationString = durationStr,
-                    contributionData = contributionMap
+                // 5. 生成贡献图数据 (过去 6 个月)
+                val contributionMap = habitRecords
+                    .filter { it.checkInTime.toLocalDate().isAfter(today.minusMonths(6)) }
+                    .groupBy { it.checkInTime.toLocalDate() }
+                    .mapValues { it.value.size }
+
+                list.add(
+                    HabitStatData(
+                        habit = habit,
+                        monthCount = monthCount,
+                        totalCount = totalCount,
+                        streak = currentStreak,
+                        bestStreak = bestStreak,
+                        isCheckedInToday = isCheckedInToday,
+                        lastCheckIn = lastRecord?.checkInTime,
+                        durationString = durationStr,
+                        contributionData = contributionMap
+                    )
                 )
+            }
+            list
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    // ===== 概览页：今日总览 =====
+    val overview: StateFlow<StatsOverview> =
+        combine(repository.allHabits, repository.allRecords) { habitEntities, records ->
+            val habitList = habitEntities.map { it.toHabitType() }
+            val today = LocalDate.now()
+            val yesterday = today.minusDays(1)
+
+            var todaySum = 0f
+            var yesterdaySum = 0f
+            var completedHabits = 0
+            var longestStreak = 0
+
+            habitList.forEach { habit ->
+                val habitRecords = records.filter { it.habitId == habit.id }
+                val todayRecords = habitRecords.filter { it.checkInTime.toLocalDate() == today }
+                val todayProgress = dailyProgressOf(habit, todayRecords)
+                todaySum += todayProgress
+                if (todayProgress >= 1f) completedHabits++
+                yesterdaySum += dailyProgressOf(
+                    habit,
+                    habitRecords.filter { it.checkInTime.toLocalDate() == yesterday }
+                )
+                val streak = currentStreakOf(
+                    habitRecords.map { it.checkInTime.toLocalDate() }.toSet(),
+                    today
+                )
+                if (streak > longestStreak) longestStreak = streak
+            }
+
+            StatsOverview(
+                todayCompletion = if (habitList.isEmpty()) 0f else todaySum / habitList.size,
+                yesterdayCompletion = if (habitList.isEmpty()) 0f else yesterdaySum / habitList.size,
+                last7DayCounts = (6 downTo 0).map { offset ->
+                    val day = today.minusDays(offset.toLong())
+                    records.count { it.checkInTime.toLocalDate() == day }
+                },
+                todayDurationMinutes = records
+                    .filter { it.checkInTime.toLocalDate() == today }
+                    .sumOf { it.durationMinutes ?: 0 },
+                longestStreak = longestStreak,
+                completedHabits = completedHabits,
+                habitCount = habitList.size
             )
-        }
-        list
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = StatsOverview(0f, 0f, List(7) { 0 }, 0, 0, 0, 0)
+        )
 
     // ===== Tab1：习惯汇总卡片数据 =====
-    val summaries: StateFlow<List<HabitSummary>> = repository.allRecords.map { records ->
-        val today = LocalDate.now()
-        habits.map { habit ->
-            val habitRecords = records.filter { it.habitId == habit.id }
-            val todayRecords = habitRecords.filter { it.checkInTime.toLocalDate() == today }
-            HabitSummary(
-                habit = habit,
-                todayCount = todayRecords.size,
-                totalCount = habitRecords.size,
-                todayDurationMinutes = todayRecords.sumOf { it.durationMinutes ?: 0 },
-                totalDurationMinutes = habitRecords.sumOf { it.durationMinutes ?: 0 }
-            )
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    val summaries: StateFlow<List<HabitSummary>> =
+        combine(repository.allHabits, repository.allRecords) { habitEntities, records ->
+            val today = LocalDate.now()
+            habitEntities.map { entity ->
+                val habit = entity.toHabitType()
+                val habitRecords = records.filter { it.habitId == habit.id }
+                val todayRecords = habitRecords.filter { it.checkInTime.toLocalDate() == today }
+
+                // 历史平均每日完成度：从首条记录日起逐日计算
+                val firstDate = habitRecords.minOfOrNull { it.checkInTime.toLocalDate() }
+                val totalCompletion = if (firstDate == null) 0f else {
+                    var sum = 0f
+                    var days = 0
+                    var d: LocalDate = firstDate
+                    while (!d.isAfter(today)) {
+                        val dayRecords = habitRecords.filter { it.checkInTime.toLocalDate() == d }
+                        sum += dailyProgressOf(habit, dayRecords)
+                        days++
+                        d = d.plusDays(1)
+                    }
+                    if (days > 0) sum / days else 0f
+                }
+
+                HabitSummary(
+                    habit = habit,
+                    todayCount = todayRecords.size,
+                    totalCount = habitRecords.size,
+                    todayDurationMinutes = todayRecords.sumOf { it.durationMinutes ?: 0 },
+                    totalDurationMinutes = habitRecords.sumOf { it.durationMinutes ?: 0 },
+                    todayCompletion = dailyProgressOf(habit, todayRecords),
+                    totalCompletion = totalCompletion
+                )
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     // ===== Tab1：图表数据（柱状图 / 曲线图共用） =====
     private val chartData: StateFlow<List<ChartDataPoint>> =
-        combine(repository.allRecords, _timeScale, _metric) { records, scale, metric ->
-            buildChartData(records, scale, metric)
+        combine(repository.allHabits, repository.allRecords, _timeScale, _metric) { habitEntities, records, scale, metric ->
+            buildChartData(habitEntities.map { it.toHabitType() }, records, scale, metric)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -166,9 +254,12 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
      * - DAY：近 7 天，每天一个点
      * - WEEK：近 7 周，每周一个点（周一起算）
      * - MONTH：近 7 个月，每月一个点
-     * values 按 habitId 分组：COUNT = 记录条数；DURATION = durationMinutes 之和
+     * values 按 habitId 分组：
+     * - COUNT = 记录条数；DURATION = durationMinutes 之和
+     * - COMPLETION = 该时间段内平均每日完成度（0f..1f，仅统计已过去的天数）
      */
     private fun buildChartData(
+        habitList: List<HabitType>,
         records: List<RecordEntity>,
         scale: TimeScale,
         metric: ChartMetric
@@ -206,8 +297,17 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            // 完成率视角：本桶内已过去的天数范围（含今天）
+            val effectiveEnd: LocalDate = when (metric) {
+                ChartMetric.COMPLETION -> {
+                    val lastDay = end.toLocalDate().minusDays(1)
+                    if (lastDay.isAfter(today)) today else lastDay
+                }
+                else -> LocalDate.now()
+            }
+
             val values = mutableMapOf<String, Float>()
-            for (habit in habits) {
+            for (habit in habitList) {
                 val matching = records.filter {
                     it.habitId == habit.id &&
                         !it.checkInTime.isBefore(start) &&
@@ -216,12 +316,47 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
                 val value = when (metric) {
                     ChartMetric.COUNT -> matching.size.toFloat()
                     ChartMetric.DURATION -> matching.sumOf { it.durationMinutes ?: 0 }.toFloat()
+                    ChartMetric.COMPLETION -> {
+                        // 逐日累计完成度后取平均
+                        var sum = 0f
+                        var days = 0
+                        var d = date
+                        while (!d.isAfter(effectiveEnd)) {
+                            val dayRecords = matching.filter { it.checkInTime.toLocalDate() == d }
+                            sum += dailyProgressOf(habit, dayRecords)
+                            days++
+                            d = d.plusDays(1)
+                        }
+                        if (days > 0) sum / days else 0f
+                    }
                 }
                 values[habit.id] = value
             }
             result.add(ChartDataPoint(label = label, date = date, values = values))
         }
         return result
+    }
+
+    /** 当前连续打卡天数：今天已打卡则从今天回溯，否则从昨天回溯 */
+    private fun currentStreakOf(checkInDates: Set<LocalDate>, today: LocalDate): Int {
+        var streak = 0
+        var cursor = if (checkInDates.contains(today)) today else today.minusDays(1)
+        while (checkInDates.contains(cursor)) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        return streak
+    }
+
+    /** 单日完成度（0f..1f）：SINGLE 看 0/1，MULTIPLE 看次数/目标，DURATION 看时长/目标 —— 与主界面 todayProgressOf 同一算法 */
+    private fun dailyProgressOf(habit: HabitType, dayRecords: List<RecordEntity>): Float {
+        val count = dayRecords.count { it.habitId == habit.id }
+        val minutes = dayRecords.filter { it.habitId == habit.id }.sumOf { it.durationMinutes ?: 0 }
+        return when (habit.config.type) {
+            CheckInType.SINGLE -> if (count > 0) 1f else 0f
+            CheckInType.MULTIPLE -> (count.toFloat() / habit.config.dailyTargetCount).coerceIn(0f, 1f)
+            CheckInType.DURATION -> (minutes.toFloat() / habit.config.dailyTargetMinutes).coerceIn(0f, 1f)
+        }
     }
 
     private fun calculateDuration(start: LocalDateTime, end: LocalDateTime): String {

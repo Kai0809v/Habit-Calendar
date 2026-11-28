@@ -1,51 +1,86 @@
 package kai.dreamct.habitcalendar.ui.screens.stats
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kai.dreamct.habitcalendar.models.ChartMetric
 import kai.dreamct.habitcalendar.models.HabitSummary
-import kai.dreamct.habitcalendar.models.HabitType
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
-import kai.dreamct.habitcalendar.ui.components.BarChartCard
-import kai.dreamct.habitcalendar.ui.components.LineChartCard
-import kai.dreamct.habitcalendar.ui.components.MetricSelector
-import kai.dreamct.habitcalendar.ui.components.TimeScaleSelector
+import kai.dreamct.habitcalendar.ui.components.TrendChartCard
 import kai.dreamct.habitcalendar.ui.components.formatMetricValue
+import kai.dreamct.habitcalendar.ui.theme.layeredBorder
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
 import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
     viewModel: StatsViewModel = viewModel()
 ) {
-    val stats by viewModel.statCards.collectAsState()
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -55,357 +90,748 @@ fun StatsScreen(
     ) {
         Spacer(modifier = Modifier.height(24.dp))
 
-        Text(
-            text = "数据统计",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = "查看你的习惯坚持情况",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
-        )
-
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("数据视图") },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("习惯统计") },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "数据统计",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "截至今天 · 实时汇总",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            StatsTabSwitcher(selected = selectedTab, onSelect = { selectedTab = it })
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         when (selectedTab) {
-            0 -> DataViewTab(viewModel)
-            1 -> HabitsTab(stats)
+            0 -> OverviewTab(viewModel)
+            else -> HabitsTab(viewModel)
         }
     }
 }
 
-/**
- * Tab1：数据视图 —— 时间尺度 / 指标选择 + 汇总卡片 + 柱状图 + 曲线图
- */
+/** 顶栏右侧的分段切换器：概览 / 习惯 */
 @Composable
-private fun DataViewTab(viewModel: StatsViewModel) {
-    val summaries by viewModel.summaries.collectAsState()
-    val barData by viewModel.barChartData.collectAsState()
-    val lineData by viewModel.lineChartData.collectAsState()
-    val timeScale by viewModel.timeScale.collectAsState()
-    val metric by viewModel.metric.collectAsState()
-    val habits = MOCK_HABITS
-    val hasDuration = habits.any { it.isDurationType }
-
-    LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 120.dp)
+private fun StatsTabSwitcher(selected: Int, onSelect: (Int) -> Unit) {
+    val labels = listOf("概览", "习惯")
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        // 时间尺度选择器（日 / 周 / 月）
-        item { TimeScaleSelector(timeScale, viewModel::setTimeScale) }
-
-        // 指标选择器（仅当存在时长类习惯时显示时长选项）
-        if (hasDuration) {
-            item { MetricSelector(metric, viewModel::setMetric, habits) }
-        }
-
-        // 习惯汇总卡片（横向滚动）
-        item {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp)
-            ) {
-                items(summaries) { summary ->
-                    SummaryCard(habit = summary.habit, summary = summary, metric = metric)
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            labels.forEachIndexed { index, label ->
+                val isSelected = index == selected
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent
+                        )
+                        .clickable { onSelect(index) }
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
                 }
             }
         }
+    }
+}
 
-        // 柱状图
+// ==================== 概览页 ====================
+
+@Composable
+private fun OverviewTab(viewModel: StatsViewModel) {
+    val overview by viewModel.overview.collectAsState()
+    val summaries by viewModel.summaries.collectAsState()
+    val stats by viewModel.statCards.collectAsState()
+    val chartData by viewModel.barChartData.collectAsState()
+    val habits by viewModel.habits.collectAsState()
+    val timeScale by viewModel.timeScale.collectAsState()
+    val metric by viewModel.metric.collectAsState()
+
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        item { OverviewCard(overview) }
+
         item {
-            BarChartCard(
-                data = barData,
+            TrendChartCard(
+                data = chartData,
                 habits = habits,
                 metric = metric,
-                onBarClick = {}
+                timeScale = timeScale,
+                onTimeScaleChange = viewModel::setTimeScale,
+                onMetricChange = viewModel::setMetric
             )
         }
 
-        // 曲线图
         item {
-            LineChartCard(
-                data = lineData,
-                habits = habits,
-                metric = metric,
-                onBarClick = {}
+            HabitsRankingCard(
+                summaries = summaries,
+                stats = stats,
+                metric = metric
             )
         }
     }
 }
 
-/**
- * Tab2：习惯统计 —— 保留原有 LazyColumn + HabitCard
- */
+/** 唯一渐变焦点卡：今日完成度 + 较昨日变化 + 近 7 天迷你柱 + 三项摘要 */
 @Composable
-private fun HabitsTab(stats: List<HabitStatData>) {
+private fun OverviewCard(overview: StatsOverview) {
+    val shape = RoundedCornerShape(24.dp)
+    val gradient = rememberOverviewGradient()
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .naturalShadow(elevation = 10.dp, shape = shape, alpha = 0.06f)
+            .clip(shape)
+            .background(gradient)
+            .padding(20.dp)
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "今日完成度",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "${(overview.todayCompletion * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        DeltaPill(
+                            today = overview.todayCompletion,
+                            yesterday = overview.yesterdayCompletion,
+                            modifier = Modifier.padding(bottom = 5.dp)
+                        )
+                    }
+                }
+                Last7DayBars(overview.last7DayCounts)
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OverviewStat(
+                    label = "最长当前连续",
+                    value = "${overview.longestStreak} 天",
+                    modifier = Modifier.weight(1f)
+                )
+                OverviewDivider()
+                OverviewStat(
+                    label = "近 7 天打卡",
+                    value = "${overview.last7DayCounts.sum()} 次",
+                    modifier = Modifier.weight(1f)
+                )
+                OverviewDivider()
+                OverviewStat(
+                    label = "今日时长",
+                    value = formatMetricValue(
+                        ChartMetric.DURATION,
+                        overview.todayDurationMinutes.toFloat()
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeltaPill(
+    today: Float,
+    yesterday: Float,
+    modifier: Modifier = Modifier
+) {
+    val delta = ((today - yesterday) * 100).roundToInt()
+    val icon = when {
+        delta > 0 -> Icons.Default.ArrowUpward
+        delta < 0 -> Icons.Default.ArrowDownward
+        else -> Icons.Default.Remove
+    }
+    val text = when {
+        delta > 0 -> "较昨日 +$delta%"
+        delta < 0 -> "较昨日 -${abs(delta)}%"
+        else -> "较昨日持平"
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+/** 近 7 天迷你柱：最后一根代表今天 */
+@Composable
+private fun Last7DayBars(counts: List<Int>) {
+    val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
+    val hasAny = counts.any { it > 0 }
+    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+
+    Column(horizontalAlignment = Alignment.End) {
+        Row(
+            modifier = Modifier.height(40.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            counts.forEachIndexed { index, count ->
+                val isToday = index == counts.lastIndex
+                val barHeight = (8f + 30f * count / max).dp
+                Box(
+                    modifier = Modifier
+                        .width(5.dp)
+                        .height(barHeight)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            if (isToday && hasAny) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                inactiveColor
+                            }
+                        )
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "近 7 天",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun OverviewStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun OverviewDivider() {
+    Box(
+        modifier = Modifier
+            .width(0.5.dp)
+            .height(24.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+    )
+}
+
+/** 降低强度的三色渐变，避免与每日一言卡抢视觉重心 */
+@Composable
+private fun rememberOverviewGradient(): Brush {
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.surface.luminance() > 0.5f
+    return remember(
+        isLight,
+        scheme.surface,
+        scheme.primaryContainer,
+        scheme.tertiaryContainer,
+        scheme.secondaryContainer
+    ) {
+        Brush.linearGradient(
+            colors = if (isLight) {
+                listOf(
+                    lerp(scheme.surface, scheme.primaryContainer, 0.75f),
+                    lerp(scheme.surface, scheme.tertiaryContainer, 0.55f),
+                    lerp(scheme.surface, scheme.secondaryContainer, 0.72f)
+                )
+            } else {
+                listOf(
+                    lerp(scheme.surface, scheme.primaryContainer, 0.45f),
+                    lerp(scheme.surface, scheme.primaryContainer, 0.22f)
+                )
+            },
+            start = Offset.Zero,
+            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+        )
+    }
+}
+
+// ==================== 习惯分项排行 ====================
+
+@Composable
+private fun HabitsRankingCard(
+    summaries: List<HabitSummary>,
+    stats: List<HabitStatData>,
+    metric: ChartMetric
+) {
+    val streakById = stats.associate { it.habit.id to it.streak }
+    val ranked = summaries.sortedWith(
+        compareByDescending<HabitSummary> { it.todayCompletion }
+            .thenByDescending { streakById[it.habit.id] ?: 0 }
+    )
+    val cardShape = RoundedCornerShape(22.dp)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "习惯分项",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "今日 · 按完成度",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = layeredBorder()
+        ) {
+            if (ranked.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "还没有习惯",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "添加习惯后，这里会按今日完成度排序",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Column {
+                    ranked.forEachIndexed { index, summary ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                        }
+                        HabitRankingRow(
+                            summary = summary,
+                            streak = streakById[summary.habit.id] ?: 0,
+                            metric = metric
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HabitRankingRow(
+    summary: HabitSummary,
+    streak: Int,
+    metric: ChartMetric
+) {
+    val habit = summary.habit
+    val value = when (metric) {
+        ChartMetric.COUNT -> summary.todayCount.toFloat()
+        ChartMetric.DURATION -> summary.todayDurationMinutes.toFloat()
+        ChartMetric.COMPLETION -> summary.todayCompletion
+    }
+    val isCompleted = summary.todayCompletion >= 1f
+    val status = when {
+        isCompleted -> "今日达标"
+        streak > 0 -> "连续 $streak 天"
+        else -> "待完成"
+    }
+    val animatedFraction by animateFloatAsState(
+        targetValue = summary.todayCompletion.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "rankingProgress"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .background(habit.color.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = habit.icon,
+                contentDescription = null,
+                tint = habit.color,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = habit.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = formatMetricValue(metric, value),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = habit.color
+                )
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CompletionBar(
+                    fraction = animatedFraction,
+                    color = habit.color,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isCompleted) {
+                        habit.color
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 52.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletionBar(
+    fraction: Float,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    Canvas(
+        modifier = modifier
+            .height(6.dp)
+            .clip(CircleShape)
+    ) {
+        val corner = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(
+            color = trackColor,
+            size = size,
+            cornerRadius = corner
+        )
+        if (fraction > 0f) {
+            drawRoundRect(
+                color = color,
+                size = Size(size.width * fraction, size.height),
+                cornerRadius = corner
+            )
+        }
+    }
+}
+
+// ==================== 习惯页 ====================
+
+@Composable
+private fun HabitsTab(viewModel: StatsViewModel) {
+    val stats by viewModel.statCards.collectAsState()
+    val summaries by viewModel.summaries.collectAsState()
+
     if (stats.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     modifier = Modifier
-                        .size(80.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                        .size(72.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.LocalFireDepartment,
+                        imageVector = Icons.Default.BarChart,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(40.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(30.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    "暂无数据，快去打卡吧！",
-                    style = MaterialTheme.typography.bodyLarge,
+                    text = "还没有统计数据",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "完成一次打卡后，这里会显示你的坚持",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
     } else {
+        val completed = summaries.count { it.todayCompletion >= 1f }
+        val longest = stats.maxOf { it.streak }
+
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
-            items(stats) { stat ->
+            item {
+                Text(
+                    text = "${stats.size} 个习惯 · 今日 $completed 项达标 · 最长连续 $longest 天",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            items(stats, key = { it.habit.id }) { stat ->
                 HabitCard(stat = stat)
             }
         }
     }
 }
 
-/**
- * 习惯汇总小卡片（数据视图 Tab 顶部横向滚动使用）
- */
 @Composable
-private fun SummaryCard(habit: HabitType, summary: HabitSummary, metric: ChartMetric) {
-    val shape = RoundedCornerShape(18.dp)
-    val todayVal: Float = when (metric) {
-        ChartMetric.COUNT -> summary.todayCount.toFloat()
-        ChartMetric.DURATION -> summary.todayDurationMinutes.toFloat()
-    }
-    val totalVal: Float = when (metric) {
-        ChartMetric.COUNT -> summary.totalCount.toFloat()
-        ChartMetric.DURATION -> summary.totalDurationMinutes.toFloat()
-    }
-
-    Card(
-        modifier = Modifier
-            .width(150.dp)
-            .naturalShadow(elevation = 4.dp, shape = shape, alpha = 0.08f),
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, habit.color.copy(alpha = 0.15f))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawRect(
-                        color = habit.color,
-                        topLeft = Offset.Zero,
-                        size = Size(6.dp.toPx(), size.height)
-                    )
-                }
-                .padding(start = 6.dp)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .background(habit.color.copy(alpha = 0.12f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = habit.icon,
-                            contentDescription = null,
-                            tint = habit.color,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = habit.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = formatMetricValue(metric, todayVal),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = habit.color
-                )
-                Text(
-                    text = "今日",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "累计 ${formatMetricValue(metric, totalVal)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun HabitCard(stat: HabitStatData, initialExpanded: Boolean = false) {
+private fun HabitCard(stat: HabitStatData, initialExpanded: Boolean = false) {
     var isExpanded by remember { mutableStateOf(initialExpanded) }
-    val rotationState by animateFloatAsState(targetValue = if (isExpanded) 180f else 0f)
-    val cardShape = RoundedCornerShape(24.dp)
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "expandArrow"
+    )
+    val cardShape = RoundedCornerShape(22.dp)
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .naturalShadow(elevation = 6.dp, shape = cardShape, alpha = 0.08f),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
         shape = cardShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(1.dp, stat.habit.color.copy(alpha = 0.15f))
+        color = MaterialTheme.colorScheme.surface,
+        border = layeredBorder(lightAlpha = 0.35f, darkAlpha = 0.8f)
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawBehind {
-                    drawRect(
-                        color = stat.habit.color,
-                        topLeft = Offset.Zero,
-                        size = Size(8.dp.toPx(), size.height)
+                .padding(18.dp)
+        ) {
+            // 头部：图标 + 名称 + 今日状态胶囊 + 展开箭头（整行可点击）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { isExpanded = !isExpanded },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(
+                            stat.habit.color.copy(alpha = 0.10f),
+                            RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = stat.habit.icon,
+                        contentDescription = null,
+                        tint = stat.habit.color,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                .padding(start = 8.dp)
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                // 顶部行
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .background(stat.habit.color.copy(alpha = 0.12f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = stat.habit.icon,
-                            contentDescription = null,
-                            tint = stat.habit.color,
-                            modifier = Modifier.size(26.dp)
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Text(
+                    text = stat.habit.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                TodayStatusPill(done = stat.isCheckedInToday, color = stat.habit.color)
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Icon(
+                    imageVector = Icons.Default.ExpandMore,
+                    contentDescription = if (isExpanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .rotate(arrowRotation)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 常显：当前连续 / 历史最长
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StreakBlock(
+                    label = "当前连续",
+                    days = stat.streak,
+                    valueColor = if (stat.streak > 0) {
+                        stat.habit.color
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(0.5.dp)
+                        .height(30.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+                StreakBlock(
+                    label = "历史最长",
+                    days = stat.bestStreak,
+                    valueColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically(
+                    animationSpec = spring(stiffness = Spring.StiffnessLow)
+                ) + fadeIn(),
+                exit = shrinkVertically(
+                    animationSpec = spring(stiffness = Spring.StiffnessLow)
+                ) + fadeOut()
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MiniStatTile(
+                            label = "本月累计",
+                            value = "${stat.monthCount} 次",
+                            modifier = Modifier.weight(1f)
+                        )
+                        MiniStatTile(
+                            label = "累计总量",
+                            value = "${stat.totalCount} 次",
+                            modifier = Modifier.weight(1f)
+                        )
+                        MiniStatTile(
+                            label = "距离上次",
+                            value = stat.durationString,
+                            modifier = Modifier.weight(1f)
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = stat.habit.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (stat.streak > 0) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.LocalFireDepartment,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "连续 ${stat.streak} 天",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        IconButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.ExpandMore,
-                                contentDescription = "展开",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.rotate(rotationState)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // 数据概览行
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    StatItem(label = "本月累计", value = "${stat.monthCount}次", color = stat.habit.color)
-                    StatItem(label = "距离上次", value = stat.durationString, color = MaterialTheme.colorScheme.onSurface)
-                    StatItem(label = "累计总量", value = "${stat.totalCount}次", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-
-                // 展开部分
-                AnimatedVisibility(
-                    visible = isExpanded,
-                    enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessLow)) + fadeIn(),
-                    exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessLow)) + fadeOut()
-                ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(20.dp))
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Text(
-                            text = "打卡分布 (近6个月)",
+                            text = "打卡分布（近 6 个月）",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-
-                        ContributionGrid(
-                            contributionData = stat.contributionData,
-                            baseColor = stat.habit.color
-                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        HeatLegend(baseColor = stat.habit.color)
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    ContributionGrid(
+                        contributionData = stat.contributionData,
+                        baseColor = stat.habit.color
+                    )
                 }
             }
         }
@@ -413,57 +839,170 @@ fun HabitCard(stat: HabitStatData, initialExpanded: Boolean = false) {
 }
 
 @Composable
-fun StatItem(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun TodayStatusPill(done: Boolean, color: Color) {
+    Surface(
+        shape = CircleShape,
+        color = if (done) {
+            color.copy(alpha = 0.12f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (done) color else MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
         Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = color
+            text = if (done) "已打卡" else "待打卡",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
+    }
+}
+
+@Composable
+private fun StreakBlock(
+    label: String,
+    days: Int,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = if (days > 0) "$days" else "—",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = valueColor
+            )
+            if (days > 0) {
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = "天",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
+            }
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
 
 @Composable
-fun ContributionGrid(
+private fun MiniStatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeatLegend(baseColor: Color) {
+    val levels = listOf(
+        MaterialTheme.colorScheme.surfaceContainerHighest,
+        baseColor.copy(alpha = 0.35f),
+        baseColor.copy(alpha = 0.65f),
+        baseColor
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "少",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            levels.forEach { color ->
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(color)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = "多",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ContributionGrid(
     contributionData: Map<LocalDate, Int>,
     baseColor: Color
 ) {
     val today = LocalDate.now()
-    val weeksToShow = 24
-    val startDate = today.minusWeeks(weeksToShow.toLong()).with(java.time.DayOfWeek.SUNDAY)
+    // 26 周 ≈ 6 个月，与 ViewModel 的贡献数据过滤口径一致
+    val weeksToShow = 26
+    val startDate = today.minusWeeks(weeksToShow.toLong())
+        .with(java.time.DayOfWeek.SUNDAY)
+    val emptyColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        for (w in 0 until weeksToShow) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                for (d in 0 until 7) {
-                    val currentDate = startDate.plusWeeks(w.toLong()).plusDays(d.toLong())
-
-                    if (currentDate.isAfter(today)) {
-                        Box(modifier = Modifier.size(10.dp))
+        for (week in 0 until weeksToShow) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                for (day in 0 until 7) {
+                    val date = startDate.plusWeeks(week.toLong()).plusDays(day.toLong())
+                    if (date.isAfter(today)) {
+                        Box(modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f))
                     } else {
-                        val count = contributionData[currentDate] ?: 0
+                        val count = contributionData[date] ?: 0
                         val alpha = when {
-                            count == 0 -> 0.06f
+                            count == 0 -> 0f
                             count == 1 -> 0.35f
                             count == 2 -> 0.65f
                             else -> 1f
                         }
-
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
-                                .clip(RoundedCornerShape(2.5.dp))
-                                .background(baseColor.copy(alpha = alpha))
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (count == 0) emptyColor else baseColor.copy(alpha = alpha)
+                                )
                         )
                     }
                 }
@@ -474,15 +1013,16 @@ fun ContributionGrid(
 
 @Preview(showBackground = true)
 @Composable
-fun HabitCardPreview() {
+private fun HabitCardPreview() {
     val sampleHabit = MOCK_HABITS.first()
     val sampleData = HabitStatData(
         habit = sampleHabit,
         monthCount = 12,
         totalCount = 156,
         streak = 5,
+        bestStreak = 21,
         isCheckedInToday = true,
-        lastCheckIn = java.time.LocalDateTime.now(),
+        lastCheckIn = LocalDateTime.now(),
         durationString = "刚刚",
         contributionData = mapOf(
             LocalDate.now() to 1,
@@ -500,7 +1040,7 @@ fun HabitCardPreview() {
 
 @Preview(showBackground = true)
 @Composable
-fun HabitCardExpandedPreview() {
+private fun HabitCardExpandedPreview() {
     val sampleHabit = MOCK_HABITS.last()
     val today = LocalDate.now()
     val sampleData = HabitStatData(
@@ -508,8 +1048,9 @@ fun HabitCardExpandedPreview() {
         monthCount = 20,
         totalCount = 312,
         streak = 14,
+        bestStreak = 28,
         isCheckedInToday = false,
-        lastCheckIn = java.time.LocalDateTime.now().minusDays(1),
+        lastCheckIn = LocalDateTime.now().minusDays(1),
         durationString = "昨天",
         contributionData = (0..60).associate {
             today.minusDays(it.toLong()) to (0..3).random()

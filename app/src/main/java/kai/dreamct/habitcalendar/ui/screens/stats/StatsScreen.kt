@@ -33,10 +33,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,9 +67,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kai.dreamct.habitcalendar.models.ChartMetric
 import kai.dreamct.habitcalendar.models.HabitSummary
+import kai.dreamct.habitcalendar.models.HabitType
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.ui.components.TrendChartCard
 import kai.dreamct.habitcalendar.ui.components.formatMetricValue
@@ -73,6 +79,7 @@ import kai.dreamct.habitcalendar.ui.theme.layeredBorder
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -168,12 +175,43 @@ private fun OverviewTab(viewModel: StatsViewModel) {
     val habits by viewModel.habits.collectAsState()
     val timeScale by viewModel.timeScale.collectAsState()
     val metric by viewModel.metric.collectAsState()
+    val trackedIds by viewModel.trackedHabitIds.collectAsState()
+    val trackedBriefs by viewModel.trackedGoalsBrief.collectAsState()
+    val habitDayStats by viewModel.habitDayStats.collectAsState()
+    // 当前打开打卡日历的习惯（null 表示未打开）
+    var calendarHabit by remember { mutableStateOf<HabitType?>(null) }
+    // 卡片存在与否只依赖同步可得的追踪配置；数据未就绪时先用习惯缓存占位，
+    // 避免异步数据到达后才插入 item 导致卡片突然出现
+    val briefs = if (trackedBriefs.isNotEmpty()) {
+        trackedBriefs
+    } else {
+        MOCK_HABITS
+            .filter { it.id in trackedIds }
+            .map { habit ->
+                TrackedGoalBrief(
+                    habit = habit,
+                    todayCompletion = 0f,
+                    weekCompletions = List(7) { 0f },
+                    weekAchievedDays = 0,
+                    streak = 0
+                )
+            }
+    }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(20.dp),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
         item { OverviewCard(overview) }
+
+        if (trackedIds.isNotEmpty()) {
+            item {
+                TrackedGoalsBriefCard(
+                    briefs = briefs,
+                    placeholderCount = trackedIds.size
+                )
+            }
+        }
 
         item {
             TrendChartCard(
@@ -190,9 +228,25 @@ private fun OverviewTab(viewModel: StatsViewModel) {
             HabitsRankingCard(
                 summaries = summaries,
                 stats = stats,
-                metric = metric
+                metric = metric,
+                onHabitClick = { habit ->
+                    viewModel.setCalendarHabit(habit.id)
+                    calendarHabit = habit
+                }
             )
         }
+    }
+
+    calendarHabit?.let { habit ->
+        HabitCalendarDialog(
+            habit = habit,
+            dayStats = habitDayStats,
+            initialMetric = metric,
+            onDismiss = {
+                calendarHabit = null
+                viewModel.setCalendarHabit(null)
+            }
+        )
     }
 }
 
@@ -417,13 +471,253 @@ private fun rememberOverviewGradient(): Brush {
     }
 }
 
+// ==================== 追踪目标简报 ====================
+
+/**
+ * 追踪打卡目标数据简报：卡片底色由各目标的项目颜色依次拼接成渐变
+ * （如 A、B 两个目标 → A 色渐变 + B 色渐变），内容为各目标今日进度与连续天数。
+ */
+@Composable
+private fun TrackedGoalsBriefCard(
+    briefs: List<TrackedGoalBrief>,
+    placeholderCount: Int = briefs.size
+) {
+    val shape = RoundedCornerShape(22.dp)
+    val gradient = rememberTrackedGoalsGradient(briefs.map { it.habit.color })
+    val achievedToday = briefs.count { it.todayCompletion >= 1f }
+    val totalCount = if (briefs.isEmpty()) placeholderCount else briefs.size
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .naturalShadow(elevation = 8.dp, shape = shape, alpha = 0.06f)
+            .clip(shape)
+            .background(gradient)
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "追踪目标",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "今日 $achievedToday/$totalCount 项达标",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (briefs.isEmpty()) {
+                // 习惯缓存也尚未加载时的兜底骨架，占位高度与真实行一致
+                repeat(totalCount.coerceAtLeast(1)) { index ->
+                    if (index > 0) Spacer(modifier = Modifier.height(16.dp))
+                    TrackedGoalBriefSkeletonRow()
+                }
+            } else {
+                briefs.forEachIndexed { index, brief ->
+                    if (index > 0) Spacer(modifier = Modifier.height(16.dp))
+                    TrackedGoalBriefRow(brief = brief)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 单个追踪目标：今日百分比 + 当前连续 + 近 7 天迷你柱趋势 + 本周达标天数。
+ * 与下方「习惯分项」的进度条列表区分开，这里用趋势柱表达一周走势。
+ */
+@Composable
+private fun TrackedGoalBriefRow(brief: TrackedGoalBrief) {
+    val habit = brief.habit
+    val animatedToday by animateFloatAsState(
+        targetValue = brief.todayCompletion.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "trackedBriefToday"
+    )
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val todayTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = habit.icon,
+                    contentDescription = null,
+                    tint = habit.color,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Text(
+                text = habit.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            if (brief.streak > 0) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "连续 ${brief.streak} 天",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Text(
+                text = "${(animatedToday * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(min = 38.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(verticalAlignment = Alignment.Bottom) {
+            // 与标题文字左对齐（28dp 图标 + 10dp 间距）
+            Spacer(modifier = Modifier.width(38.dp))
+
+            Row(
+                modifier = Modifier
+                    .width(112.dp)
+                    .height(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                brief.weekCompletions.forEachIndexed { index, completion ->
+                    val value = completion.coerceIn(0f, 1f)
+                    val isToday = index == brief.weekCompletions.lastIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height((3f + 17f * value).dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(
+                                when {
+                                    value > 0f && isToday -> habit.color
+                                    value > 0f -> habit.color.copy(alpha = 0.42f)
+                                    isToday -> todayTrackColor
+                                    else -> trackColor
+                                }
+                            )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Text(
+                text = "7 天达标 ${brief.weekAchievedDays} 天",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** 简报数据尚未就绪时的骨架行，尺寸与 [TrackedGoalBriefRow] 保持一致避免高度跳动 */
+@Composable
+private fun TrackedGoalBriefSkeletonRow() {
+    val blockColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(blockColor, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .width(72.dp)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(blockColor)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row {
+            Spacer(modifier = Modifier.width(38.dp))
+            Box(
+                modifier = Modifier
+                    .width(112.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(blockColor)
+            )
+        }
+    }
+}
+
+/**
+ * 追踪目标简报的拼接渐变：每个目标贡献两段自身颜色（浅 → 深），
+ * 多目标时按顺序首尾相接，形成 A 色渐变 + B 色渐变 + … 的卡片底色。
+ * 颜色以低比例混入表面色，只留若有似无的色彩氛围，避免多色拼接显得花哨。
+ */
+@Composable
+private fun rememberTrackedGoalsGradient(colors: List<Color>): Brush {
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.surface.luminance() > 0.5f
+    return remember(colors, isLight, scheme.surface) {
+        val stops = colors.flatMap { base ->
+            if (isLight) {
+                listOf(
+                    lerp(scheme.surface, base, 0.14f),
+                    lerp(scheme.surface, base, 0.26f)
+                )
+            } else {
+                listOf(
+                    lerp(scheme.surface, base, 0.16f),
+                    lerp(scheme.surface, base, 0.30f)
+                )
+            }
+        }.ifEmpty {
+            listOf(scheme.surface, scheme.surface)
+        }
+        Brush.linearGradient(
+            colors = stops,
+            start = Offset.Zero,
+            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+        )
+    }
+}
+
 // ==================== 习惯分项排行 ====================
 
 @Composable
 private fun HabitsRankingCard(
     summaries: List<HabitSummary>,
     stats: List<HabitStatData>,
-    metric: ChartMetric
+    metric: ChartMetric,
+    onHabitClick: (HabitType) -> Unit
 ) {
     val streakById = stats.associate { it.habit.id to it.streak }
     val ranked = summaries.sortedWith(
@@ -489,7 +783,8 @@ private fun HabitsRankingCard(
                         HabitRankingRow(
                             summary = summary,
                             streak = streakById[summary.habit.id] ?: 0,
-                            metric = metric
+                            metric = metric,
+                            onClick = { onHabitClick(summary.habit) }
                         )
                     }
                 }
@@ -502,7 +797,8 @@ private fun HabitsRankingCard(
 private fun HabitRankingRow(
     summary: HabitSummary,
     streak: Int,
-    metric: ChartMetric
+    metric: ChartMetric,
+    onClick: () -> Unit
 ) {
     val habit = summary.habit
     val value = when (metric) {
@@ -525,6 +821,7 @@ private fun HabitRankingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -614,6 +911,274 @@ private fun CompletionBar(
             )
         }
     }
+}
+
+// ==================== 单习惯打卡日历 ====================
+
+/**
+ * 单一习惯的打卡日历：只展示该习惯有记录的日期，
+ * 支持在次数 / 时长 / 完成度之间切换，单元格颜色深浅按所选指标归一化。
+ */
+@Composable
+private fun HabitCalendarDialog(
+    habit: HabitType,
+    dayStats: Map<LocalDate, HabitDayStat>,
+    initialMetric: ChartMetric,
+    onDismiss: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var month by remember { mutableStateOf(YearMonth.now()) }
+    var metric by remember { mutableStateOf(initialMetric) }
+    val currentMonth = YearMonth.now()
+
+    // 当前月份有记录的日期，用于汇总与颜色归一化
+    val monthStats = dayStats.filterKeys { YearMonth.from(it) == month }
+    val maxCount = monthStats.values.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
+    val maxMinutes = monthStats.values.maxOfOrNull { it.durationMinutes }?.coerceAtLeast(1) ?: 1
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = colorScheme.surface,
+            shadowElevation = 8.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
+            ) {
+                // 头部：习惯图标 + 名称
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(habit.color.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = habit.icon,
+                            contentDescription = null,
+                            tint = habit.color,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = habit.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "打卡日历",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "关闭",
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 月份切换
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { month = month.minusMonths(1) },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronLeft,
+                            contentDescription = "上个月",
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = "${month.year}年${month.monthValue}月",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val canGoNext = month < currentMonth
+                    IconButton(
+                        onClick = { if (canGoNext) month = month.plusMonths(1) },
+                        enabled = canGoNext,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "下个月",
+                            tint = colorScheme.onSurfaceVariant.copy(alpha = if (canGoNext) 1f else 0.3f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                CalendarMetricChips(selected = metric, onSelect = { metric = it })
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 星期表头
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    listOf("一", "二", "三", "四", "五", "六", "日").forEach { day ->
+                        Text(
+                            text = day,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // 月视图：有记录的日期画格子并显示数值，无记录仅保留日期数字
+                val leadingEmpty = month.atDay(1).dayOfWeek.value - 1
+                val daysInMonth = month.lengthOfMonth()
+                val weeks = (leadingEmpty + daysInMonth + 6) / 7
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(weeks) { week ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            repeat(7) { columnIndex ->
+                                val cellIndex = week * 7 + columnIndex
+                                val dayOfMonth = cellIndex - leadingEmpty + 1
+                                val cellModifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                val inMonth = dayOfMonth in 1..daysInMonth
+                                val stat = if (inMonth) dayStats[month.atDay(dayOfMonth)] else null
+                                when {
+                                    !inMonth -> Box(modifier = cellModifier)
+                                    stat == null -> Box(
+                                        modifier = cellModifier,
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        // 无记录：保留日期数字，不画底色、不显示数值
+                                        Text(
+                                            text = "$dayOfMonth",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colorScheme.onSurface.copy(alpha = 0.38f)
+                                        )
+                                    }
+                                    else -> {
+                                        val intensity = when (metric) {
+                                            ChartMetric.COUNT -> stat.count / maxCount.toFloat()
+                                            ChartMetric.DURATION -> stat.durationMinutes / maxMinutes.toFloat()
+                                            ChartMetric.COMPLETION -> stat.completion
+                                        }.coerceIn(0f, 1f)
+                                        Box(
+                                            modifier = cellModifier
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(
+                                                    habit.color.copy(alpha = 0.12f + 0.45f * intensity)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text(
+                                                    text = "$dayOfMonth",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colorScheme.onSurface.copy(alpha = 0.6f)
+                                                )
+                                                Text(
+                                                    text = habitDayCellText(stat, metric),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colorScheme.onSurface,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val recordDays = monthStats.size
+                val totalCount = monthStats.values.sumOf { it.count }
+                val totalMinutes = monthStats.values.sumOf { it.durationMinutes }
+                Text(
+                    text = buildString {
+                        append("本月 $recordDays 天有记录 · $totalCount 次")
+                        if (totalMinutes > 0) append(" · $totalMinutes 分钟")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** 日历指标切换：次数 / 时长 / 完成度 */
+@Composable
+private fun CalendarMetricChips(
+    selected: ChartMetric,
+    onSelect: (ChartMetric) -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ChartMetric.entries.forEach { metric ->
+            val isSelected = metric == selected
+            Surface(
+                shape = CircleShape,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                } else {
+                    Color.Transparent
+                },
+                contentColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onSelect(metric) }
+            ) {
+                Text(
+                    text = when (metric) {
+                        ChartMetric.COMPLETION -> "完成度"
+                        else -> metric.displayName
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+/** 日历单元格数值：按所选指标展示次数 / 时长 / 完成度 */
+private fun habitDayCellText(stat: HabitDayStat, metric: ChartMetric): String = when (metric) {
+    ChartMetric.COUNT -> "${stat.count}次"
+    ChartMetric.DURATION -> "${stat.durationMinutes}分"
+    ChartMetric.COMPLETION -> "${(stat.completion * 100).roundToInt()}%"
 }
 
 // ==================== 习惯页 ====================

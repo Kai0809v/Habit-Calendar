@@ -3,6 +3,7 @@ package kai.dreamct.habitcalendar.ui.screens.stats
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kai.dreamct.habitcalendar.Config
 import kai.dreamct.habitcalendar.data.local.AppDatabase
 import kai.dreamct.habitcalendar.data.local.entity.RecordEntity
 import kai.dreamct.habitcalendar.data.repository.HabitRepository
@@ -38,6 +39,22 @@ data class HabitStatData(
     val contributionData: Map<LocalDate, Int> // 过去一年的打卡分布图
 )
 
+/** 追踪目标数据简报：今日进度 + 近 7 天趋势 + 连续记录 */
+data class TrackedGoalBrief(
+    val habit: HabitType,
+    val todayCompletion: Float,       // 今日完成度 0f..1f
+    val weekCompletions: List<Float>, // 近 7 天每日完成度（最后一项为今天）
+    val weekAchievedDays: Int,        // 近 7 天达标天数
+    val streak: Int                   // 当前连续天数
+)
+
+/** 单个习惯某一天的打卡明细（供习惯日历使用） */
+data class HabitDayStat(
+    val count: Int,           // 当日打卡次数
+    val durationMinutes: Int, // 当日累计时长（分钟）
+    val completion: Float     // 当日完成度 0f..1f
+)
+
 /** 概览页顶部总览数据 */
 data class StatsOverview(
     val todayCompletion: Float,      // 今日总体完成度 0f..1f（各习惯完成度均值）
@@ -55,6 +72,10 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
         db.recordDao(),
         db.habitDao()
     )
+    private val config: Config = Config.getInstance(application)
+
+    /** 追踪打卡目标：用户在设置中选择要追踪的打卡项目 id 集合 */
+    val trackedHabitIds: StateFlow<Set<String>> = config.trackedHabitIds
 
     /** 数据库中的习惯列表（实时），供统计卡片与图表使用 */
     val habits: StateFlow<List<HabitType>> = repository.allHabits
@@ -234,6 +255,77 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
+        )
+
+    // ===== 概览页：追踪目标简报（今日进度 + 近 7 天趋势 + 连续记录） =====
+    val trackedGoalsBrief: StateFlow<List<TrackedGoalBrief>> =
+        combine(
+            repository.allHabits,
+            repository.allRecords,
+            config.trackedHabitIds
+        ) { habitEntities, records, trackedIds ->
+            if (trackedIds.isEmpty()) return@combine emptyList()
+            val today = LocalDate.now()
+            habitEntities.map { it.toHabitType() }
+                .filter { it.id in trackedIds }
+                .map { habit ->
+                    val habitRecords = records.filter { it.habitId == habit.id }
+                    val dateSet = habitRecords.map { it.checkInTime.toLocalDate() }.toSet()
+
+                    // 近 7 天逐日完成度，最后一项为今天
+                    val weekCompletions = (6 downTo 0).map { offset ->
+                        val day = today.minusDays(offset.toLong())
+                        dailyProgressOf(
+                            habit,
+                            habitRecords.filter { it.checkInTime.toLocalDate() == day }
+                        )
+                    }
+
+                    TrackedGoalBrief(
+                        habit = habit,
+                        todayCompletion = weekCompletions.last(),
+                        weekCompletions = weekCompletions,
+                        weekAchievedDays = weekCompletions.count { it >= 1f },
+                        streak = currentStreakOf(dateSet, today)
+                    )
+                }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    // ===== 习惯分项：单习惯打卡日历 =====
+    private val _calendarHabitId = MutableStateFlow<String?>(null)
+
+    /** 打开/关闭某个习惯的打卡日历（null 表示关闭） */
+    fun setCalendarHabit(habitId: String?) {
+        _calendarHabitId.value = habitId
+    }
+
+    /** 选中习惯的每日明细，仅包含有打卡记录的日期 */
+    val habitDayStats: StateFlow<Map<LocalDate, HabitDayStat>> =
+        combine(
+            repository.allHabits,
+            repository.allRecords,
+            _calendarHabitId
+        ) { habitEntities, records, habitId ->
+            if (habitId == null) return@combine emptyMap()
+            val habit = habitEntities.firstOrNull { it.id == habitId }?.toHabitType()
+                ?: return@combine emptyMap()
+            records.filter { it.habitId == habitId }
+                .groupBy { it.checkInTime.toLocalDate() }
+                .mapValues { (_, dayRecords) ->
+                    HabitDayStat(
+                        count = dayRecords.size,
+                        durationMinutes = dayRecords.sumOf { it.durationMinutes ?: 0 },
+                        completion = dailyProgressOf(habit, dayRecords)
+                    )
+                }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
         )
 
     // ===== Tab1：图表数据（柱状图 / 曲线图共用） =====

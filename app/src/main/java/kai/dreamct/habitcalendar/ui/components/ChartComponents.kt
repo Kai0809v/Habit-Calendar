@@ -3,7 +3,8 @@ package kai.dreamct.habitcalendar.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,8 +48,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +64,8 @@ import kai.dreamct.habitcalendar.models.TimeScale
 import kai.dreamct.habitcalendar.ui.animation.animateChartData
 import kai.dreamct.habitcalendar.ui.theme.layeredBorder
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // ==================== 工具函数 ====================
@@ -114,8 +122,8 @@ fun TrendChartCard(
     modifier: Modifier = Modifier
 ) {
     var chartStyle by remember { mutableStateOf(TrendChartStyle.BAR) }
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(data) { selectedIndex = null }
+    var selection by remember { mutableStateOf<IntRange?>(null) }
+    LaunchedEffect(data) { selection = null }
 
     val hasDuration = habits.any { it.isDurationType }
     LaunchedEffect(hasDuration) {
@@ -130,7 +138,26 @@ fun TrendChartCard(
     }
 
     val hasData = data.isNotEmpty() && data.any { point -> point.values.values.any { it > 0f } }
-    val selectedPoint = selectedIndex?.let { data.getOrNull(it) }
+    val selectedRange = if (data.isEmpty()) {
+        null
+    } else {
+        selection?.let { range ->
+            range.first.coerceIn(0, data.lastIndex)..range.last.coerceIn(0, data.lastIndex)
+        }
+    }
+    val currentSelection = rememberUpdatedState(selection)
+    val toggleSelection: (Int) -> Unit = { index ->
+        val current = currentSelection.value
+        selection = if (current != null && current.first == index && current.last == index) {
+            null
+        } else {
+            index..index
+        }
+    }
+    val haptic = LocalHapticFeedback.current
+    val rangeTick: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
     val cardShape = RoundedCornerShape(22.dp)
 
     Surface(
@@ -159,7 +186,7 @@ fun TrendChartCard(
                 }
                 ChartStyleToggle(selected = chartStyle) {
                     chartStyle = it
-                    selectedIndex = null
+                    selection = null
                 }
             }
 
@@ -200,27 +227,40 @@ fun TrendChartCard(
                     TrendChartStyle.BAR -> BarTrendCanvas(
                         data = data,
                         habits = habits,
-                        selectedIndex = selectedIndex,
-                        onSelect = { selectedIndex = it }
+                        selection = selectedRange,
+                        onTap = toggleSelection,
+                        onScrub = { selection = it..it },
+                        onRangeStart = { selection = it..it },
+                        onRangeChange = { selection = it },
+                        onRangeTick = rangeTick
                     )
                     TrendChartStyle.LINE -> LineTrendCanvas(
                         data = data,
                         habits = habits,
-                        selectedIndex = selectedIndex,
-                        onSelect = { selectedIndex = it }
+                        selection = selectedRange,
+                        onTap = toggleSelection,
+                        onScrub = { selection = it..it },
+                        onRangeStart = { selection = it..it },
+                        onRangeChange = { selection = it },
+                        onRangeTick = rangeTick
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                XAxisLabels(data = data, selectedIndex = selectedIndex)
+                XAxisLabels(
+                    data = data,
+                    selection = selectedRange,
+                    onSelect = toggleSelection
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 TrendLegend(habits = habits)
-                selectedPoint?.let { point ->
+                selectedRange?.let { range ->
                     Spacer(modifier = Modifier.height(12.dp))
                     TrendDetailPanel(
-                        dataPoint = point,
+                        data = data,
+                        range = range,
                         habits = habits,
                         metric = metric,
-                        onDismiss = { selectedIndex = null }
+                        onDismiss = { selection = null }
                     )
                 }
             }
@@ -383,11 +423,31 @@ private fun TrendLegend(habits: List<HabitType>) {
 
 @Composable
 private fun TrendDetailPanel(
-    dataPoint: ChartDataPoint,
+    data: List<ChartDataPoint>,
+    range: IntRange,
     habits: List<HabitType>,
     metric: ChartMetric,
     onDismiss: () -> Unit
 ) {
+    if (data.isEmpty()) return
+    val start = range.first.coerceIn(data.indices)
+    val end = range.last.coerceIn(data.indices)
+    val isSingle = start == end
+    val dayCount = end - start + 1
+    val title = if (isSingle) {
+        data[start].label
+    } else {
+        "${data[start].label} – ${data[end].label}"
+    }
+    val entries = habits.map { habit ->
+        var sum = 0f
+        for (index in start..end) {
+            sum += data[index].values[habit.id] ?: 0f
+        }
+        val value = if (metric == ChartMetric.COMPLETION && !isSingle) sum / dayCount else sum
+        habit to value
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -396,12 +456,20 @@ private fun TrendDetailPanel(
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = dataPoint.label,
+                    text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
+                if (!isSingle) {
+                    Text(
+                        text = "$dayCount 天",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(24.dp)
@@ -418,7 +486,15 @@ private fun TrendDetailPanel(
                 }
             }
 
-            val entries = habits.map { it to (dataPoint.values[it.id] ?: 0f) }
+            if (!isSingle) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (metric == ChartMetric.COMPLETION) "区间平均" else "区间合计",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             if (entries.none { it.second > 0f }) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -484,12 +560,113 @@ private fun DrawScope.drawTrendGrid(
     }
 }
 
+/**
+ * 趋势图统一手势：
+ * - 点击：选中 / 取消单个槽位
+ * - 横向滑动：跟随手指连续选中并展示详情
+ * - 长按：立即选中并展示详情；继续左右滑动进入区间统计，切换槽位时轻微震动
+ * - 纵向滑动不拦截，交还给外层列表滚动
+ */
+private fun Modifier.trendChartGestures(
+    dataSize: Int,
+    onTap: (Int) -> Unit,
+    onScrub: (Int) -> Unit,
+    onRangeStart: (Int) -> Unit,
+    onRangeChange: (IntRange) -> Unit,
+    onRangeTick: () -> Unit
+): Modifier = pointerInput(dataSize) {
+    if (dataSize <= 0) return@pointerInput
+
+    val horizontalPadding = PLOT_HORIZONTAL_PADDING_DP.dp.toPx()
+
+    fun indexAt(x: Float): Int {
+        val plotWidth = size.width - horizontalPadding * 2f
+        if (plotWidth <= 0f) return 0
+        val slotWidth = plotWidth / dataSize
+        // 按槽位区间取整：槽位 i 覆盖 [i * slotWidth, (i + 1) * slotWidth)
+        return ((x - horizontalPadding) / slotWidth).toInt().coerceIn(0, dataSize - 1)
+    }
+
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var released = false
+        var moved = false
+        var horizontalDominant = false
+
+        val longPressTimedOut = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    released = true
+                    break
+                }
+                val delta = change.position - down.position
+                if (delta.getDistance() > viewConfiguration.touchSlop) {
+                    moved = true
+                    horizontalDominant = abs(delta.x) >= abs(delta.y)
+                    break
+                }
+            }
+        } == null
+
+        if (longPressTimedOut) {
+            // 长按选中，随后左右滑动形成区间
+            val anchor = indexAt(down.position.x)
+            onRangeStart(anchor)
+            var lastIndex = anchor
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                val index = indexAt(change.position.x)
+                if (index != lastIndex) {
+                    lastIndex = index
+                    onRangeChange(minOf(anchor, index)..maxOf(anchor, index))
+                    onRangeTick()
+                }
+                change.consume()
+                if (!change.pressed) break
+            }
+            return@awaitEachGesture
+        }
+
+        if (released) {
+            onTap(indexAt(down.position.x))
+            return@awaitEachGesture
+        }
+
+        if (!moved || !horizontalDominant) {
+            // 纵向滑动：不消费事件，让 LazyColumn 正常滚动
+            return@awaitEachGesture
+        }
+
+        // 普通横向滑动：跟随手指位置连续选中
+        var lastIndex = indexAt(down.position.x)
+        onScrub(lastIndex)
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            val index = indexAt(change.position.x)
+            if (index != lastIndex) {
+                lastIndex = index
+                onScrub(index)
+            }
+            change.consume()
+            if (!change.pressed) break
+        }
+    }
+}
+
 @Composable
 private fun BarTrendCanvas(
     data: List<ChartDataPoint>,
     habits: List<HabitType>,
-    selectedIndex: Int?,
-    onSelect: (Int?) -> Unit
+    selection: IntRange?,
+    onTap: (Int) -> Unit,
+    onScrub: (Int) -> Unit,
+    onRangeStart: (Int) -> Unit,
+    onRangeChange: (IntRange) -> Unit,
+    onRangeTick: () -> Unit
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
@@ -501,19 +678,14 @@ private fun BarTrendCanvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(CHART_HEIGHT_DP.dp)
-            .pointerInput(data, selectedIndex) {
-                detectTapGestures { offset ->
-                    val horizontalPadding = PLOT_HORIZONTAL_PADDING_DP.dp.toPx()
-                    val plotWidth = size.width - horizontalPadding * 2f
-                    if (data.isNotEmpty() && plotWidth > 0f) {
-                        val slotWidth = plotWidth / data.size
-                        val index = ((offset.x - horizontalPadding) / slotWidth)
-                            .roundToInt()
-                            .coerceIn(0, data.size - 1)
-                        onSelect(if (index == selectedIndex) null else index)
-                    }
-                }
-            }
+            .trendChartGestures(
+                dataSize = data.size,
+                onTap = onTap,
+                onScrub = onScrub,
+                onRangeStart = onRangeStart,
+                onRangeChange = onRangeChange,
+                onRangeTick = onRangeTick
+            )
     ) {
         val horizontalPadding = PLOT_HORIZONTAL_PADDING_DP.dp.toPx()
         val topPadding = 8.dp.toPx()
@@ -530,23 +702,22 @@ private fun BarTrendCanvas(
         val barWidth = slotWidth * 0.46f
         val cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
 
-        // 选中槽整列高亮（画在柱子下方，避免遮挡数据）
-        selectedIndex?.let { index ->
-            if (index in data.indices) {
-                val inset = 2.dp.toPx()
-                drawRoundRect(
-                    color = highlightColor,
-                    topLeft = Offset(
-                        plotLeft + slotWidth * index + inset,
-                        plotTop
-                    ),
-                    size = Size(
-                        (slotWidth - inset * 2f).coerceAtLeast(1f),
-                        plotHeight
-                    ),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                )
-            }
+        // 选中范围整列高亮（画在柱子下方，避免遮挡数据）
+        selection?.let { range ->
+            val first = range.first.coerceIn(data.indices)
+            val last = range.last.coerceIn(data.indices)
+            val inset = 2.dp.toPx()
+            val left = plotLeft + slotWidth * first + inset
+            val right = plotLeft + slotWidth * (last + 1) - inset
+            drawRoundRect(
+                color = highlightColor,
+                topLeft = Offset(left, plotTop),
+                size = Size(
+                    (right - left).coerceAtLeast(1f),
+                    plotHeight
+                ),
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            )
         }
 
         animatedData.forEachIndexed { index, point ->
@@ -576,11 +747,16 @@ private fun BarTrendCanvas(
 private fun LineTrendCanvas(
     data: List<ChartDataPoint>,
     habits: List<HabitType>,
-    selectedIndex: Int?,
-    onSelect: (Int?) -> Unit
+    selection: IntRange?,
+    onTap: (Int) -> Unit,
+    onScrub: (Int) -> Unit,
+    onRangeStart: (Int) -> Unit,
+    onRangeChange: (IntRange) -> Unit,
+    onRangeTick: () -> Unit
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+    val rangeEdgeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
     val surfaceColor = MaterialTheme.colorScheme.surface
     val animatedData = animateChartData(data)
     val maxValue = (animatedData.maxOfOrNull { point ->
@@ -591,19 +767,14 @@ private fun LineTrendCanvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(CHART_HEIGHT_DP.dp)
-            .pointerInput(data, selectedIndex) {
-                detectTapGestures { offset ->
-                    val horizontalPadding = PLOT_HORIZONTAL_PADDING_DP.dp.toPx()
-                    val plotWidth = size.width - horizontalPadding * 2f
-                    if (data.isNotEmpty() && plotWidth > 0f) {
-                        val slotWidth = plotWidth / data.size
-                        val index = ((offset.x - horizontalPadding) / slotWidth)
-                            .roundToInt()
-                            .coerceIn(0, data.size - 1)
-                        onSelect(if (index == selectedIndex) null else index)
-                    }
-                }
-            }
+            .trendChartGestures(
+                dataSize = data.size,
+                onTap = onTap,
+                onScrub = onScrub,
+                onRangeStart = onRangeStart,
+                onRangeChange = onRangeChange,
+                onRangeTick = onRangeTick
+            )
     ) {
         val horizontalPadding = PLOT_HORIZONTAL_PADDING_DP.dp.toPx()
         val topPadding = 8.dp.toPx()
@@ -617,11 +788,11 @@ private fun LineTrendCanvas(
 
         drawTrendGrid(gridColor, plotLeft, plotTop, plotWidth, plotHeight)
 
-        // 先画所有面积，再画折线，避免后画的面积遮住前面的线
-        habits.forEach { habit ->
+        // 先构建面积与折线路径，便于选中区间内按习惯颜色二次加深
+        val areaPaths = habits.map { habit ->
             val firstX = plotLeft + slotWidth * 0.5f
             val firstValue = animatedData.firstOrNull()?.values?.get(habit.id) ?: 0f
-            val areaPath = Path().apply {
+            val path = Path().apply {
                 moveTo(firstX, plotBottom)
                 lineTo(firstX, plotBottom - (firstValue / maxValue) * plotHeight)
                 animatedData.forEachIndexed { index, point ->
@@ -632,26 +803,61 @@ private fun LineTrendCanvas(
                 lineTo(plotLeft + slotWidth * (animatedData.lastIndex + 0.5f), plotBottom)
                 close()
             }
-            drawPath(
-                path = areaPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        habit.color.copy(alpha = 0.10f),
-                        habit.color.copy(alpha = 0f)
-                    ),
-                    startY = plotTop,
-                    endY = plotBottom
-                )
-            )
+            habit to path
         }
-
-        habits.forEach { habit ->
+        val linePaths = habits.map { habit ->
             val path = Path()
             animatedData.forEachIndexed { index, point ->
                 val x = plotLeft + slotWidth * (index + 0.5f)
                 val y = plotBottom - ((point.values[habit.id] ?: 0f) / maxValue) * plotHeight
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
+            habit to path
+        }
+
+        fun areaBrush(color: Color, alpha: Float) = Brush.verticalGradient(
+            colors = listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
+            startY = plotTop,
+            endY = plotBottom
+        )
+
+        // 基础面积
+        areaPaths.forEach { (habit, path) ->
+            drawPath(path = path, brush = areaBrush(habit.color, 0.10f))
+        }
+
+        val selectedFirst = selection?.let { it.first.coerceIn(data.indices) }
+        val selectedLast = selection?.let { it.last.coerceIn(data.indices) }
+        val selectedRange = if (selectedFirst != null && selectedLast != null) {
+            selectedFirst..selectedLast
+        } else {
+            null
+        }
+        val isMultiRange = selectedFirst != null && selectedLast != null &&
+            selectedFirst != selectedLast
+        val rangeInset = 2.dp.toPx()
+        val rangeLeft = if (selectedFirst != null) {
+            plotLeft + slotWidth * selectedFirst + rangeInset
+        } else {
+            0f
+        }
+        val rangeRight = if (selectedLast != null) {
+            plotLeft + slotWidth * (selectedLast + 1) - rangeInset
+        } else {
+            0f
+        }
+
+        // 区间内按习惯颜色加深面积，不使用整块背景色
+        if (isMultiRange) {
+            clipRect(left = rangeLeft, top = plotTop, right = rangeRight, bottom = plotBottom) {
+                areaPaths.forEach { (habit, path) ->
+                    drawPath(path = path, brush = areaBrush(habit.color, 0.26f))
+                }
+            }
+        }
+
+        // 折线
+        linePaths.forEach { (habit, path) ->
             drawPath(
                 path = path,
                 color = habit.color,
@@ -663,15 +869,47 @@ private fun LineTrendCanvas(
             )
         }
 
-        // 选中槽竖向指示线
-        selectedIndex?.let { index ->
-            if (index in data.indices) {
-                val x = plotLeft + slotWidth * (index + 0.5f)
+        // 区间内加粗各自折线，进一步强化对应习惯颜色
+        if (isMultiRange) {
+            clipRect(left = rangeLeft, top = plotTop, right = rangeRight, bottom = plotBottom) {
+                linePaths.forEach { (habit, path) ->
+                    drawPath(
+                        path = path,
+                        color = habit.color,
+                        style = Stroke(
+                            width = 3.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                }
+            }
+        }
+
+        // 单点竖向指示线 / 区间边界线
+        if (selectedFirst != null && selectedLast != null) {
+            if (selectedFirst == selectedLast) {
+                val x = plotLeft + slotWidth * (selectedFirst + 0.5f)
                 drawLine(
                     color = indicatorColor,
                     start = Offset(x, plotTop),
                     end = Offset(x, plotBottom),
                     strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            } else {
+                drawLine(
+                    color = rangeEdgeColor,
+                    start = Offset(rangeLeft, plotTop),
+                    end = Offset(rangeLeft, plotBottom),
+                    strokeWidth = 1.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = rangeEdgeColor,
+                    start = Offset(rangeRight, plotTop),
+                    end = Offset(rangeRight, plotBottom),
+                    strokeWidth = 1.5.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
@@ -684,13 +922,13 @@ private fun LineTrendCanvas(
                 if (value > 0f) {
                     val x = plotLeft + slotWidth * (index + 0.5f)
                     val y = plotBottom - (value / maxValue) * plotHeight
-                    val isSelected = index == selectedIndex
+                    val isSelected = selectedRange?.contains(index) == true
                     drawCircle(
                         color = habit.color,
-                        radius = if (isSelected) 5.dp.toPx() else 3.dp.toPx(),
+                        radius = if (isSelected) 4.dp.toPx() else 3.dp.toPx(),
                         center = Offset(x, y)
                     )
-                    if (isSelected) {
+                    if (isSelected && selectedFirst == selectedLast) {
                         drawCircle(
                             color = surfaceColor,
                             radius = 2.dp.toPx(),
@@ -704,28 +942,40 @@ private fun LineTrendCanvas(
 }
 
 @Composable
-private fun XAxisLabels(data: List<ChartDataPoint>, selectedIndex: Int?) {
+private fun XAxisLabels(
+    data: List<ChartDataPoint>,
+    selection: IntRange?,
+    onSelect: (Int) -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = PLOT_HORIZONTAL_PADDING_DP.dp)
     ) {
         data.forEachIndexed { index, point ->
-            val selected = index == selectedIndex
-            Text(
-                text = point.label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            val selected = selection?.contains(index) == true
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 30.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = point.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

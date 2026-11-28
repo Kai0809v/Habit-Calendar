@@ -4,7 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -21,9 +23,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,7 +43,6 @@ import kai.dreamct.habitcalendar.ui.screens.stats.StatsScreen
 import kai.dreamct.habitcalendar.ui.theme.AppTheme
 import kai.dreamct.habitcalendar.ui.theme.MyAppTheme
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
-import kai.dreamct.habitcalendar.ui.theme.layeredBorder
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -246,17 +250,34 @@ fun FloatingNavBar(
     onNavigate: (String) -> Unit
 ) {
     val navShape = RoundedCornerShape(32.dp)
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.surface.luminance() < 0.5f
+    // 毛玻璃效果：半透明表面色打底，再叠一层斜向高光模拟磨砂玻璃的折射，不画任何描边
+    val glassTop = colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.55f)
+    val glassBottom = colorScheme.surface.copy(alpha = if (isDark) 0.84f else 0.78f)
+    val sheenAlpha = if (isDark) 0.08f else 0.30f
 
-    Surface(
+    Box(
         modifier = Modifier
             .padding(horizontal = 56.dp)
             .height(64.dp)
             .fillMaxWidth()
             .naturalShadow(elevation = 14.dp, shape = navShape, alpha = 0.12f)
-            .clip(navShape),
-        color = MaterialTheme.colorScheme.surface,
-        // dock 悬浮于滚动内容之上，描边比内容卡片更实，保证白色底与内容有明确边界
-        border = layeredBorder(lightAlpha = 0.75f)
+            .clip(navShape)
+            .drawBehind {
+                drawRect(brush = Brush.verticalGradient(listOf(glassTop, glassBottom)))
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = sheenAlpha),
+                            Color.White.copy(alpha = sheenAlpha * 0.25f),
+                            Color.Transparent
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width * 0.9f, size.height)
+                    )
+                )
+            }
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
@@ -277,27 +298,43 @@ fun NavBarItem(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val backgroundColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-    val iconColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    // 选中项从 dock 上微微"抬起"，形成 页面 < 卡片 < dock < 选中项 的层级
-    val pillElevation by animateDpAsState(
-        targetValue = if (isSelected) 3.dp else 0.dp,
-        label = "navPillElevation"
+    val colorScheme = MaterialTheme.colorScheme
+    val iconColor = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant
+    val pillColor = if (isSelected) colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
+    // 选中状态变化时，光晕不瞬间出现，而是从图标中心向外逐渐"画"出；取消选中时收回
+    val glowProgress by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "navGlowProgress"
     )
 
-    Column(
+    Box(
         modifier = Modifier
-            .naturalShadow(
-                elevation = pillElevation,
-                shape = RoundedCornerShape(20.dp),
-                alpha = 0.07f
-            )
+            .drawBehind {
+                if (glowProgress > 0f) {
+                    // 半径与透明度随进度同步增长，形成由内向外扩散的绘制感
+                    val radius = 78.dp.toPx() * glowProgress
+                    val glowAlpha = 0.24f * glowProgress
+                    val centerColor = colorScheme.primary.copy(alpha = glowAlpha)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                centerColor,
+                                centerColor.copy(alpha = glowAlpha * 0.4f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = radius
+                        ),
+                        radius = radius
+                    )
+                }
+            }
             .clip(RoundedCornerShape(20.dp))
-            .background(backgroundColor)
+            .background(pillColor)
             .clickable { onClick() }
             .padding(horizontal = 18.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,

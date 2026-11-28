@@ -2,9 +2,11 @@ package kai.dreamct.habitcalendar.ui.screens.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -40,7 +42,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,17 +79,23 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kai.dreamct.habitcalendar.TimeRingSpeed
 import kai.dreamct.habitcalendar.models.CalendarDisplayMode
 import kai.dreamct.habitcalendar.models.CheckInRecord
 import kai.dreamct.habitcalendar.models.CheckInType
 import kai.dreamct.habitcalendar.models.HabitType
 import kai.dreamct.habitcalendar.models.MOCK_HABITS
 import kai.dreamct.habitcalendar.ui.components.CalendarView
+import kai.dreamct.habitcalendar.ui.components.TimeRingOverlay
 import kai.dreamct.habitcalendar.ui.animation.CheckInEvent
 import kai.dreamct.habitcalendar.ui.animation.DropletSplashEffect
 import kai.dreamct.habitcalendar.ui.animation.animateCheckInProgress
+import kai.dreamct.habitcalendar.ui.animation.rememberDayChangeScale
+import kai.dreamct.habitcalendar.ui.animation.rememberRemainingDayProgress
+import kai.dreamct.habitcalendar.ui.animation.rememberTimeRingTailPulse
 import kai.dreamct.habitcalendar.ui.theme.naturalShadow
 import kai.dreamct.habitcalendar.ui.theme.layeredBorder
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -104,6 +111,8 @@ fun HomeScreen(
     val isCalendarExpanded by viewModel.isCalendarExpanded.collectAsState()
     val calendarDisplayMode by viewModel.calendarDisplayMode.collectAsState()
     val trackedHabitIds by viewModel.trackedHabitIds.collectAsState()
+    val timeRingEnabled by viewModel.timeRingEnabled.collectAsState()
+    val timeRingSpeed by viewModel.timeRingSpeed.collectAsState()
     val checkInEvent by viewModel.lastCheckInEvent.collectAsState()
     val sheetState = rememberModalBottomSheetState()
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -117,7 +126,15 @@ fun HomeScreen(
         label = "ExpansionProgress"
     )
 
-    val today = remember { LocalDate.now() }
+    // 跨天时自动刷新日期，让主界面数据与「今日追踪」卡片进入新的一天
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            val current = LocalDate.now()
+            if (current != today) today = current
+        }
+    }
     val isShowingTodayMonth = currentMonth == YearMonth.now()
     val scrollState = rememberScrollState()
 
@@ -153,7 +170,10 @@ fun HomeScreen(
                     TrackedGoalsCard(
                         goals = trackedHabits,
                         todayRecords = todayRecords,
-                        checkInEvent = checkInEvent
+                        checkInEvent = checkInEvent,
+                        today = today,
+                        timeRingEnabled = timeRingEnabled,
+                        timeRingSpeed = timeRingSpeed
                     )
                 }
             }
@@ -197,8 +217,28 @@ fun HomeScreen(
                 onDismissRequest = { selectedDate = null },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                dragHandle = { BottomSheetDefaults.DragHandle() }
+                // 不使用内置 dragHandle：Material3 会在其外层套 TooltipBox + clickable，
+                // 按压/长按时会画出无圆角的矩形涟漪和「拖动手柄」气泡。
+                // 滑块仍可拖动——拖拽手势绑定在整个 sheet 表面上。
+                dragHandle = null
             ) {
+                // 自绘拖动手柄（视觉与内置一致，但无矩形状态层）
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp, bottom = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(32.dp)
+                            .height(4.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(2.dp)
+                            )
+                    )
+                }
                 DayDetailContent(
                     date = selectedDate!!,
                     records = daysRecords,
@@ -221,10 +261,32 @@ fun HomeScreen(
     }
 }
 
+/**
+ * 每日一言卡片的三段式渐变，时间环复用同一套配色。
+ * 浅色模式下「同色 + 透明度」渐变会混入浅色页面背景而不可见，
+ * 因此使用 primary/tertiary/secondary container；暗色模式保持淡出效果。
+ */
+@Composable
+private fun rememberDailyQuoteGradient(): Brush {
+    val isLightScheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
+    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+    return remember(isLightScheme, primaryContainer, tertiaryContainer, secondaryContainer) {
+        Brush.linearGradient(
+            colors = if (isLightScheme) {
+                listOf(primaryContainer, tertiaryContainer, secondaryContainer)
+            } else {
+                listOf(primaryContainer, primaryContainer.copy(alpha = 0.6f))
+            },
+            start = Offset(0f, 0f),
+            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+        )
+    }
+}
+
 @Composable
 fun HomeTopCard(today: LocalDate) {
-    // 通过表面亮度判断当前是否浅色配色（不依赖系统深色模式开关）
-    val isLightScheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val greeting = when (java.time.LocalTime.now().hour) {
         in 5..11 -> "早上好"
         in 12..17 -> "下午好"
@@ -275,27 +337,7 @@ fun HomeTopCard(today: LocalDate) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        // 浅色模式下「同色 + 透明度」渐变会混入浅色页面背景而不可见，
-                        // 改用 primary/tertiary/secondary container 三段色相渐变；
-                        // 暗色模式保持原有淡出效果
-                        Brush.linearGradient(
-                            colors = if (isLightScheme) {
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.tertiaryContainer,
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                )
-                            } else {
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                )
-                            },
-                            start = Offset(0f, 0f),
-                            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-                        )
-                    )
+                    .background(rememberDailyQuoteGradient())
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -366,12 +408,18 @@ private fun SectionHeader(title: String, subtitle: String) {
 /**
  * 追踪打卡目标卡片：左侧为总进度圆环（圆环内为任务列表图标，下方 m/n 项），
  * 右侧为各目标的图标 + 名称/百分比 + 进度条。未设置追踪目标时不展示。
+ *
+ * 开启「今日时间环」后，卡片边缘会叠加一圈剩余时间进度环（见 [TimeRingOverlay]），
+ * 日期变为新的一天时卡片伴随一次收缩回弹动画。
  */
 @Composable
 fun TrackedGoalsCard(
     goals: List<HabitType>,
     todayRecords: List<CheckInRecord>,
-    checkInEvent: CheckInEvent? = null
+    checkInEvent: CheckInEvent? = null,
+    today: LocalDate = LocalDate.now(),
+    timeRingEnabled: Boolean = true,
+    timeRingSpeed: TimeRingSpeed = TimeRingSpeed.NORMAL
 ) {
     // 各目标的今日进度（0f..1f）
     val goalProgress = goals.map { it to todayProgressOf(it, todayRecords) }
@@ -383,85 +431,118 @@ fun TrackedGoalsCard(
     val cardShape = RoundedCornerShape(24.dp)
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
 
-    Card(
+    // 今日时间环：跨天缩放反馈 + 随时间推进的剩余时间进度
+    val dayChangeScale = rememberDayChangeScale(today)
+    val remainingDay = rememberRemainingDayProgress(timeRingEnabled)
+    val animatedRemaining by animateFloatAsState(
+        targetValue = remainingDay,
+        animationSpec = tween(durationMillis = 1_000, easing = LinearEasing),
+        label = "TimeRingRemaining"
+    )
+    val tailPulse = if (timeRingEnabled) {
+        rememberTimeRingTailPulse(timeRingSpeed.pulsePeriodMillis)
+    } else 0f
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .naturalShadow(elevation = 4.dp, shape = cardShape, alpha = 0.07f),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = layeredBorder()
+            .graphicsLayer {
+                scaleX = dayChangeScale
+                scaleY = dayChangeScale
+            }
     ) {
-        Row(
+        Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .naturalShadow(elevation = 4.dp, shape = cardShape, alpha = 0.07f),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = layeredBorder()
         ) {
-            // 左侧较窄容器：圆环进度 + m/n 项
-            Column(
-                modifier = Modifier.width(72.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .drawBehind {
-                            val strokeWidth = 4.dp.toPx()
-                            val ringRadius = (size.minDimension - strokeWidth) / 2
-
-                            // 背景环
-                            drawCircle(
-                                color = trackColor,
-                                radius = ringRadius,
-                                style = Stroke(width = strokeWidth)
-                            )
-
-                            // 进度环
-                            if (overallProgress > 0f) {
-                                drawArc(
-                                    color = ringColor,
-                                    startAngle = -90f,
-                                    sweepAngle = overallProgress * 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = strokeWidth),
-                                    topLeft = Offset(
-                                        (size.width - ringRadius * 2) / 2,
-                                        (size.height - ringRadius * 2) / 2
-                                    ),
-                                    size = Size(ringRadius * 2, ringRadius * 2)
-                                )
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                // 左侧较窄容器：圆环进度 + m/n 项
+                Column(
+                    modifier = Modifier.width(72.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Checklist,
-                        contentDescription = "追踪打卡目标",
-                        tint = ringColor,
-                        modifier = Modifier.size(24.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .drawBehind {
+                                val strokeWidth = 4.dp.toPx()
+                                val ringRadius = (size.minDimension - strokeWidth) / 2
+
+                                // 背景环
+                                drawCircle(
+                                    color = trackColor,
+                                    radius = ringRadius,
+                                    style = Stroke(width = strokeWidth)
+                                )
+
+                                // 进度环
+                                if (overallProgress > 0f) {
+                                    drawArc(
+                                        color = ringColor,
+                                        startAngle = -90f,
+                                        sweepAngle = overallProgress * 360f,
+                                        useCenter = false,
+                                        style = Stroke(width = strokeWidth),
+                                        topLeft = Offset(
+                                            (size.width - ringRadius * 2) / 2,
+                                            (size.height - ringRadius * 2) / 2
+                                        ),
+                                        size = Size(ringRadius * 2, ringRadius * 2)
+                                    )
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Checklist,
+                            contentDescription = "追踪打卡目标",
+                            tint = ringColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "$completedCount/$totalCount 项",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "$completedCount/$totalCount 项",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-            }
 
-            Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(16.dp))
 
-            // 右侧较宽容器：各目标进度列表
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                goalProgress.forEach { (habit, progress) ->
-                    TrackedGoalRow(habit = habit, progress = progress, checkInEvent = checkInEvent)
+                // 右侧较宽容器：各目标进度列表
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    goalProgress.forEach { (habit, progress) ->
+                        TrackedGoalRow(habit = habit, progress = progress, checkInEvent = checkInEvent)
+                    }
                 }
             }
+        }
+
+        // 边缘时间环：外缘与卡片边缘重合，光晕/脉冲允许略微溢出卡片以增强存在感
+        if (timeRingEnabled) {
+            TimeRingOverlay(
+                remaining = animatedRemaining,
+                pulse = tailPulse,
+                brush = rememberDailyQuoteGradient(),
+                cornerRadius = 24.dp,
+                strokeWidth = 6.dp,
+                modifier = Modifier.matchParentSize()
+            )
         }
     }
 }
@@ -930,21 +1011,32 @@ fun DayDetailContent(
                 }
             }
         } else {
-            records.sortedBy { it.dateTime }.forEach { record ->
-                val habit = habits.find { it.id == record.habitId }
-                if (habit != null) {
-                    DetailItem(record = record, habit = habit, formatter = timeFormatter)
-                    Spacer(modifier = Modifier.height(12.dp))
+            // 按打卡项目分组：同一天同一项目的多次打卡合并到一个卡片中展示
+            val grouped = records
+                .groupBy { it.habitId }
+                .mapNotNull { (_, habitRecords) ->
+                    val habit = habits.find { it.id == habitRecords.first().habitId }
+                        ?: return@mapNotNull null
+                    habit to habitRecords.sortedBy { it.dateTime }
                 }
+                .sortedBy { it.second.first().dateTime }
+
+            grouped.forEach { (habit, habitRecords) ->
+                DetailItem(habit = habit, records = habitRecords, formatter = timeFormatter)
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
 }
 
+/**
+ * 单个打卡项目的当日详情卡片：
+ * 同一天多次打卡合并展示——总次数 + 每次的打卡时间（时长类附带每次时长）。
+ */
 @Composable
 fun DetailItem(
-    record: CheckInRecord,
     habit: HabitType,
+    records: List<CheckInRecord>,
     formatter: DateTimeFormatter
 ) {
     Card(
@@ -983,27 +1075,56 @@ fun DetailItem(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = record.dateTime.format(formatter),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.height(8.dp))
+                // 每次打卡一行：时间（标签）+ 1 次（普通文本）+ 时长（标签）
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    records.forEach { record ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DetailChip(text = record.dateTime.format(formatter), color = habit.color)
+                            Text(
+                                text = "1 次",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            record.durationMinutes?.let { minutes ->
+                                DetailChip(text = "$minutes 分钟", color = habit.color)
+                            }
+                        }
+                    }
+                }
             }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = habit.color.copy(alpha = 0.12f),
+            DetailChip(
+                text = if (records.size > 1) "共 ${records.size} 次" else "已完成",
+                color = habit.color,
                 modifier = Modifier.padding(start = 8.dp)
-            ) {
-                Text(
-                    text = "已完成",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = habit.color,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
+            )
         }
+    }
+}
+
+/** 日期详情中的小标签（时间 / 次数 / 时长共用同一底色样式） */
+@Composable
+private fun DetailChip(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = color.copy(alpha = 0.12f),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        )
     }
 }
 
@@ -1227,12 +1348,15 @@ fun TodayHabitsSectionPreview() {
 @Composable
 fun DetailItemPreview() {
     val sampleHabit = MOCK_HABITS.first()
-    val sampleRecord = CheckInRecord("1", java.time.LocalDateTime.now(), sampleHabit.id)
+    val sampleRecords = listOf(
+        CheckInRecord("1", java.time.LocalDateTime.now().withHour(9), sampleHabit.id, 25),
+        CheckInRecord("2", java.time.LocalDateTime.now().withHour(20), sampleHabit.id, 30)
+    )
     val formatter = DateTimeFormatter.ofPattern("HH:mm")
 
     MaterialTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            DetailItem(record = sampleRecord, habit = sampleHabit, formatter = formatter)
+            DetailItem(habit = sampleHabit, records = sampleRecords, formatter = formatter)
         }
     }
 }

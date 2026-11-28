@@ -52,6 +52,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** 追踪打卡目标：用户在设置中选择要追踪的打卡项目 id 集合 */
     val trackedHabitIds = config.trackedHabitIds
 
+    /** 今日时间环：是否显示 / 尾部动画速度（设置-个性化） */
+    val timeRingEnabled = config.timeRingEnabled
+    val timeRingSpeed = config.timeRingSpeed
+
     /** 最近一次打卡事件：驱动主界面打卡反馈动画（水滴溅射 / 日历单元格动画） */
     private val _lastCheckInEvent = MutableStateFlow<CheckInEvent?>(null)
     val lastCheckInEvent = _lastCheckInEvent.asStateFlow()

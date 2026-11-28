@@ -7,6 +7,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** 「今日时间环」尾部流动动画速度：周期越短，流动越快 */
+enum class TimeRingSpeed(val displayName: String, val pulsePeriodMillis: Int) {
+    SLOW("慢", 2800),
+    NORMAL("标准", 1600),
+    FAST("快", 900)
+}
+
 /**
  * 应用级配置存储，基于 SharedPreferences。
  * 使用单例模式保证多个 ViewModel/Composable 共享同一份内存状态。
@@ -34,6 +41,29 @@ class Config private constructor(context: Context) {
             ?: emptySet()
     )
     val trackedHabitIds: StateFlow<Set<String>> = _trackedHabitIds.asStateFlow()
+
+    /** 今日时间环：是否在「今日追踪」卡片边缘显示剩余时间进度环 */
+    private val _timeRingEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_TIME_RING_ENABLED, true)
+    )
+    val timeRingEnabled: StateFlow<Boolean> = _timeRingEnabled.asStateFlow()
+
+    /** 今日时间环：尾部流动动画速度 */
+    private val _timeRingSpeed = MutableStateFlow(
+        TimeRingSpeed.entries.find { it.name == prefs.getString(KEY_TIME_RING_SPEED, null) }
+            ?: TimeRingSpeed.NORMAL
+    )
+    val timeRingSpeed: StateFlow<TimeRingSpeed> = _timeRingSpeed.asStateFlow()
+
+    fun setTimeRingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TIME_RING_ENABLED, enabled).apply()
+        _timeRingEnabled.value = enabled
+    }
+
+    fun setTimeRingSpeed(speed: TimeRingSpeed) {
+        prefs.edit().putString(KEY_TIME_RING_SPEED, speed.name).apply()
+        _timeRingSpeed.value = speed
+    }
 
     fun setCalendarDisplayMode(mode: CalendarDisplayMode) {
         prefs.edit().putString(KEY_CALENDAR_MODE, mode.key).apply()
@@ -63,6 +93,8 @@ class Config private constructor(context: Context) {
         private const val KEY_CALENDAR_MODE = "calendar_display_mode"
         private const val KEY_APP_THEME = "app_theme"
         private const val KEY_TRACKED_HABITS = "tracked_habit_ids"
+        private const val KEY_TIME_RING_ENABLED = "time_ring_enabled"
+        private const val KEY_TIME_RING_SPEED = "time_ring_speed"
 
         @Volatile
         private var INSTANCE: Config? = null

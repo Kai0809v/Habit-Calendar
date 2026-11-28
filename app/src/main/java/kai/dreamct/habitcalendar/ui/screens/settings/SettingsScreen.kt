@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Timelapse
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kai.dreamct.habitcalendar.Config
+import kai.dreamct.habitcalendar.TimeRingSpeed
 import kai.dreamct.habitcalendar.data.local.AppDatabase
 import kai.dreamct.habitcalendar.data.local.entity.RecordEntity
 import kai.dreamct.habitcalendar.models.CalendarDisplayMode
@@ -71,12 +73,15 @@ fun SettingsScreen() {
     var showTrackedGoals by remember { mutableStateOf(false) }
     var showCalendarSettings by remember { mutableStateOf(false) }
     var showThemeSettings by remember { mutableStateOf(false) }
+    var showTimeRingSettings by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val config = remember { Config.getInstance(context) }
     val calendarDisplayMode by config.calendarDisplayMode.collectAsState()
     val currentTheme by config.appTheme.collectAsState()
     val trackedHabitIds by config.trackedHabitIds.collectAsState()
+    val timeRingEnabled by config.timeRingEnabled.collectAsState()
+    val timeRingSpeed by config.timeRingSpeed.collectAsState()
 
     Column(
         modifier = Modifier
@@ -144,6 +149,13 @@ fun SettingsScreen() {
                 subtitle = currentTheme.displayName,
                 icon = Icons.Default.Palette,
                 onClick = { showThemeSettings = true }
+            )
+            SettingsDivider()
+            SettingListItem(
+                title = "今日时间环",
+                subtitle = if (timeRingEnabled) "已开启 · ${timeRingSpeed.displayName}" else "已关闭",
+                icon = Icons.Default.Timelapse,
+                onClick = { showTimeRingSettings = true }
             )
             SettingsDivider()
             SettingListItem(
@@ -234,6 +246,16 @@ fun SettingsScreen() {
             currentTheme = currentTheme,
             onThemeSelected = { config.setAppTheme(it) },
             onDismiss = { showThemeSettings = false }
+        )
+    }
+
+    if (showTimeRingSettings) {
+        TimeRingSettingsDialog(
+            enabled = timeRingEnabled,
+            speed = timeRingSpeed,
+            onEnabledChange = { config.setTimeRingEnabled(it) },
+            onSpeedSelected = { config.setTimeRingSpeed(it) },
+            onDismiss = { showTimeRingSettings = false }
         )
     }
 }
@@ -1037,6 +1059,67 @@ fun CalendarSettingsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+/**
+ * 今日时间环设置：开关 + 尾部流动动画速度。
+ * 时间环显示在首页「今日追踪」卡片边缘，进度体现今日剩余时间。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeRingSettingsDialog(
+    enabled: Boolean,
+    speed: TimeRingSpeed,
+    onEnabledChange: (Boolean) -> Unit,
+    onSpeedSelected: (TimeRingSpeed) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("今日时间环") },
+        text = {
+            Column {
+                Text(
+                    text = "在「今日追踪」卡片边缘显示一圈今日剩余时间进度，随时间推移顺时针减少。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("显示时间环", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = "关闭后卡片恢复普通边缘",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = enabled, onCheckedChange = onEnabledChange)
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("动画速度", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    TimeRingSpeed.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = speed == option,
+                            onClick = { onSpeedSelected(option) },
+                            enabled = enabled,
+                            shape = SegmentedButtonDefaults.itemShape(index, TimeRingSpeed.entries.size)
+                        ) {
+                            Text(option.displayName)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
         }
     )
 }
